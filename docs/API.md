@@ -198,7 +198,7 @@ Save a project, or only one program's settings of it.
 * Path parameter `name` (string, required) - project name
 * Request body (JSON):
   - `config` (object, required)
-  - `component` (string) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `webmap`
+  - `component` (string) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `nginx`, `webmap`
 * Response `data`:
   - `saved` (string, required)
 * Errors: 400, 401, 403
@@ -969,7 +969,7 @@ Read or follow a program's log (job; cancel it to stop following).
   - `mode` (string, required) - one of `local`, `ssh`
   - `ssh` (object)
   - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
-  - `component` (string, required) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `webmap`, `qgis`
+  - `component` (string, required) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `nginx`, `webmap`, `qgis`
   - `lines` (integer) - min `1`; max `5000`
   - `follow` (boolean)
 * Response `data`: `{"job": "<id>"}` (a background job)
@@ -1550,6 +1550,57 @@ Is there a newer release on GitHub?.
 * Replaces (deprecated): `/api/update/check`
 * Request body (JSON):
 * Errors: 400, 401, 403, 502
+
+## web server
+
+### `POST /api/v1/webserver/plan`
+
+Which web server is selected, and what choosing another (or re-applying this one) would mean; changes nothing.
+
+* Scope: **read**
+* Request body (JSON):
+  - `config` (object)
+  - `mode` (string, required) - one of `local`, `ssh`
+  - `ssh` (object)
+  - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
+  - `web_server` (string, required) - one of `caddy`, `nginx`, `external`
+* Response `data`:
+  - `current` (string, required)
+  - `selected` (string, required)
+  - `target` (string, required)
+  - `implications` (array, required)
+  - `warnings` (array)
+* Errors: 400, 401, 403
+
+### `POST /api/v1/webserver/switch`
+
+Switch to a web server (or re-apply the current one): checked first, rolled back when the new one does not work (job).
+
+* Scope: **admin**
+* Request body (JSON):
+  - `config` (object)
+  - `mode` (string, required) - one of `local`, `ssh`
+  - `ssh` (object)
+  - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
+  - `web_server` (string, required) - one of `caddy`, `nginx`, `external`
+  - `confirm` (boolean, required)
+  - `save` (boolean)
+  - `skip_preflight` (boolean)
+* Response `data`: `{"job": "<id>"}` (a background job)
+* Errors: 400, 401, 403, 409, 502
+
+### `POST /api/v1/webserver/validate`
+
+Check the web server configuration that is installed on the machine (job).
+
+* Scope: **operate**
+* Request body (JSON):
+  - `config` (object)
+  - `mode` (string, required) - one of `local`, `ssh`
+  - `ssh` (object)
+  - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
+* Response `data`: `{"job": "<id>"}` (a background job)
+* Errors: 400, 401, 403, 409
 
 ## Schemas
 

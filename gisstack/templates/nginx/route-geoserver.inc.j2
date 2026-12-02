@@ -1,0 +1,5 @@
+# GeoServer (WMS/WFS/WMTS, admin UI at /geoserver/web)
+location /geoserver {
+    include proxy.inc;
+    proxy_pass http://gs_geoserver;
+}

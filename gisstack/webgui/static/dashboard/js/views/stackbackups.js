@@ -6,7 +6,7 @@ import * as state from "../state.js";
 import { bytes, dateTime } from "../format.js";
 import { t } from "../i18n.js";
 
-const NAMES = { postgres: "PostgreSQL / PostGIS", geoserver: "GeoServer-ის მონაცემები", caddy: "Caddy (სერტიფიკატები)", qgis: "QGIS პროექტები", mapproxy_config: "MapProxy-ის კონფიგურაცია", mapproxy_cache: "MapProxy ქეში (დიდი შეიძლება იყოს)" };
+const NAMES = { postgres: "PostgreSQL / PostGIS", geoserver: "GeoServer-ის მონაცემები", caddy: "Caddy (სერტიფიკატები)", nginx: "Nginx (სერტიფიკატები)", qgis: "QGIS პროექტები", mapproxy_config: "MapProxy-ის კონფიგურაცია", mapproxy_cache: "MapProxy ქეში (დიდი შეიძლება იყოს)" };
 const STATUS = { ok: ["ok", "✔ გადამოწმებულია"], partial: ["warn", "დაუსრულებელი"], failed: ["bad", "✖ ჩავარდა"], damaged: ["bad", "✖ დაზიანებულია"] };
 
 export default {

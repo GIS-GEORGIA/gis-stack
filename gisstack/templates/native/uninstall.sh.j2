@@ -9,14 +9,14 @@
 #                                               ... and uninstall the PostgreSQL server itself
 #                                               (refuses if it holds other databases, unless --force-postgres)
 #
-# Components: postgis tomcat geoserver qgis mapproxy caddy webmap
+# Components: postgis tomcat geoserver qgis mapproxy caddy nginx webmap
 # Without --purge PostgreSQL and its databases are never touched.
 set -Eeuo pipefail
 trap 'echo "ERROR: failed near line $LINENO" >&2' ERR
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALL="postgis tomcat geoserver qgis mapproxy caddy webmap"
+ALL="postgis tomcat geoserver qgis mapproxy caddy nginx webmap"
 SEL=""; PURGE=0; RMPG=0; FORCEPG=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -106,6 +106,13 @@ if has caddy; then
   rm -f /usr/local/bin/caddy
   rm -rf /etc/caddy
   if [ "$PURGE" = 1 ]; then rm -rf /var/lib/caddy; rm_user caddy; fi
+fi
+
+if has nginx; then
+  log "Nginx (gisstack)"
+  # only what gisstack created: the distribution package and /etc/nginx stay as they are
+  rm_unit gisstack-nginx
+  if [ "$PURGE" = 1 ]; then rm -rf /etc/gisstack/nginx /etc/gisstack/nginx.d /var/lib/gisstack/nginx; fi
 fi
 
 if has webmap; then

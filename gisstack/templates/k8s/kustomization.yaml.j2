@@ -23,6 +23,9 @@ resources:
 {% if c.caddy %}
   - caddy.yaml
 {% endif %}
+{% if c.nginx %}
+  - nginx.yaml
+{% endif %}
 configMapGenerator:
 {% if c.postgis %}
   - name: postgis-init
@@ -41,7 +44,14 @@ configMapGenerator:
     files:
       - Caddyfile=files/Caddyfile
 {% endif %}
-{% if c.caddy and c.webmap %}
+{% if c.nginx %}
+  - name: nginx-config
+    files:
+{% for f in ['nginx.conf', 'upstreams.inc', 'proxy.inc', 'site.inc', 'tls.inc', 'route-geoserver.inc', 'route-mapproxy.inc', 'route-qgis.inc', 'route-tomcat.inc', 'route-web.inc', 'start.sh', 'selfsigned.sh'] %}
+      - {{ f }}=files/nginx/{{ f }}
+{% endfor %}
+{% endif %}
+{% if proxy and c.webmap %}
   - name: webmap
     files:
       - webmap.tgz=files/webmap.tgz

@@ -29,6 +29,38 @@ replace_stale_pod() {   # $1 = statefulset name
   done
 }
 
+# ---------------------------------------------------------------- web server (Caddy | Nginx | external)
+PROXY={{ (proxy or '') | shq }}
+previous_proxy() { local p; for p in caddy nginx; do [ "$p" = "$PROXY" ] || ! kubectl -n "$NS" get "deployment/$p" >/dev/null 2>&1 || echo "$p"; done; }
+retire_proxy() {   # workload and service of a web server that is no longer selected; its volume (certificates) is kept
+  local p; for p in "$@"; do kubectl -n "$NS" delete "deployment/$p" "service/$p" --ignore-not-found; done
+}
+{% if proxy %}
+proxy_ready() {    # rolled out, and still ready a little later (a crashing container is "ready" for a moment)
+  kubectl -n "$NS" rollout status "deployment/$PROXY" --timeout=300s && sleep 10 \
+    && [ "$(kubectl -n "$NS" get "deployment/$PROXY" -o jsonpath='{.status.readyReplicas}')" = 1 ]
+}
+wait_proxy() {
+  local old; old="$(previous_proxy)"
+  if proxy_ready; then
+    if [ -n "$old" ]; then
+      # shellcheck disable=SC2086
+      retire_proxy $old
+      echo "the web server is now $PROXY. It has its OWN Service: with type LoadBalancer the external address can differ - update DNS."
+    fi
+  else
+    kubectl -n "$NS" logs "deployment/$PROXY" --tail=40 >&2 || true
+    if [ -n "$old" ]; then
+      retire_proxy "$PROXY"
+      echo "ERROR: $PROXY did not become ready; it was removed and the previous web server ($old) was never touched" >&2
+    else
+      echo "ERROR: $PROXY did not become ready" >&2
+    fi
+    exit 1
+  fi
+}
+{% endif %}
+
 case "${1:-apply}" in
   apply)
     kubectl apply -k .
@@ -42,12 +74,16 @@ case "${1:-apply}" in
 {% if c.mapproxy %}
     kubectl -n "$NS" rollout status deployment/mapproxy --timeout=300s
 {% endif %}
-{% if c.caddy %}
-    kubectl -n "$NS" rollout status deployment/caddy --timeout=300s
+{% if proxy %}
+    wait_proxy
     echo
     echo "Entry point (Service type {{ k8s.service_type | shdq }}):"
-    kubectl -n "$NS" get svc caddy
+    kubectl -n "$NS" get svc "$PROXY"
     echo "Point DNS for {{ domain | shdq }} at the EXTERNAL-IP above."
+{% else %}
+    # shellcheck disable=SC2046
+    retire_proxy $(previous_proxy)       # zero, one or two names
+    echo "external web server mode: point your own Ingress / proxy at the services of namespace $NS"
 {% endif %}
     ;;
   delete) kubectl delete -k . ;;
@@ -57,7 +93,11 @@ case "${1:-apply}" in
     [ "$#" -gt 0 ] || { echo "usage: $0 only <component>..."; exit 2; }
     kubectl apply -k .
     for c in "$@"; do
-      case "$c" in qgis_server) c=qgis ;; webmap) c=caddy ;; esac
+      case "$c" in qgis_server) c=qgis ;; webmap) c="$PROXY" ;; esac
+      [ -n "$c" ] || continue
+{% if proxy %}
+      if [ "$c" = "$PROXY" ]; then wait_proxy; continue; fi
+{% endif %}
       if [ "$c" = postgis ]; then replace_stale_pod postgis; kubectl -n "$NS" rollout status statefulset/postgis --timeout=300s
       else kubectl -n "$NS" rollout status "deployment/$c" --timeout=600s; fi
     done
@@ -80,11 +120,12 @@ case "${1:-apply}" in
       for c in $WANT; do
         [ "$c" = qgis_server ] && c=qgis
         case "$c" in
-          webmap) echo "webmap is part of the caddy deployment: clean caddy instead"; continue ;;
+          webmap) echo "webmap is part of the web server deployment: clean ${PROXY:-the web server} instead"; continue ;;
           postgis) kubectl -n "$NS" delete statefulset/postgis service/postgis --ignore-not-found; pvc=data-postgis-0 ;;
           geoserver) pvc=geoserver-data ;;
           mapproxy)  pvc=mapproxy-cache ;;
           caddy)     pvc=caddy-data ;;
+          nginx)     pvc=nginx-state ;;
           qgis)      pvc=qgis-projects ;;
           tomcat)    pvc="" ;;
           *) echo "unknown component: $c"; continue ;;

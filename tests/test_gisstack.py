@@ -293,7 +293,7 @@ class ProjectTests(unittest.TestCase):
     def test_apply_args(self):
         self.assertEqual(deploy.apply_args("native", "qgis_server"), ["--only", "qgis"])
         self.assertEqual(deploy.apply_args("native", "webmap"), ["--only", "webmap"])
-        self.assertEqual(deploy.apply_args("compose", "webmap"), ["only", "caddy"])
+        self.assertEqual(deploy.apply_args("compose", "webmap"), ["only", "webmap"])   # up.sh maps it to the selected web server
         self.assertEqual(deploy.apply_args("k8s", "postgis"), ["only", "postgis"])
         for bad in (("native", "x; rm"), ("bogus", "postgis")):
             with self.assertRaises(deploy.DeployError):

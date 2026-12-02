@@ -12,6 +12,21 @@ Statuses (used consistently):
 
 Verification levels: **unit** (fakes / local stand-ins), **real** (real Docker, kind, Chromium, PostgreSQL, GeoServer, gpg run in this phase), **CI** (GitHub Actions).
 
+## Web server choice: Caddy, Nginx, external (2026-12-03) - committed; GitHub results not yet recorded
+
+Code: `gisstack/webserver.py`, `webproxy.py`, `templates/nginx/`, switching in `install.sh` / `up.sh` / `apply.sh`; description in `docs/WEB-SERVERS.md`.
+
+**VERIFIED (local):**
+- Full unit suite: 1187 tests OK, 157 skipped (opt-in suites).
+- Real Docker Compose, `tests/integration/test_webserver_compose.py`, 7/7 OK (PostGIS, GeoServer, QGIS Server, MapProxy, Tomcat, web map): routing through Nginx, X-Forwarded-For replaced, Tomcat manager tricks refused, capabilities and read-only root, switch both ways, invalid and non-answering replacements rolled back, external mode.
+- Real native installer on an Ubuntu 24.04 systemd container, `test_webserver_native.py` OK (MapProxy + web map only): Caddy -> Nginx -> Caddy -> external, rollbacks, foreign program on port 80, `/etc/nginx` unchanged, cleanup.
+- Existing real Compose tests after the change: `test_hardening.py` 3/3 (its loop now skips services that are not in that stack), `test_custom_ports`, `test_compose_exposure`, `test_tomcat_manager_block`, `test_web_behind_proxy`, `test_limits`, `test_caddy_acme` OK. `test_compose.py` was skipped.
+- `nginx -t` on `nginx:stable` (1.30), shellcheck (without SC2336 / SC2337 of the newer local version), kubeconform on `nginx.yaml`, ruff, mypy, JS unit tests; dashboard page and its confirmation dialog viewed in a browser (the switch itself was not started from the page).
+
+**Defects found by these runs and fixed:** regenerating a bundle in place broke bind mounts of running containers (older defect); Compose without a proxy published Tomcat and MapProxy on the same port 8081 (older defect); the native Nginx rollback failed on the `tls` directory and left the server stopped; the web map counted as missing in external mode on Compose.
+
+**UNVERIFIED:** Kubernetes with a real cluster (stub kubectl and schema validation only); Podman; native on Ubuntu 22.04, Debian, Rocky / Alma (SELinux), Fedora, arm64; native QGIS FastCGI and GeoServer through Nginx; Let's Encrypt through certbot; custom certificates on a running server; switching over SSH; WebSocket traffic; classic page and Tk controls by hand. `test_4` of the Compose suite failed once before the rollback was changed to wait for the restored server; its output of that run was lost, so the cause is presumed.
+
 ## 0000000000000000. Audit of `c68bfdf` (2026-11-13) - committed (`3b5a0c5`, `c3efa50`, `4e54842`), GitHub results below
 
 Findings, reproductions and fixes: `docs/SECURITY-REVIEW-2026-11.md` ("Audit 2026-11-13"): R-4 (Kubernetes `clean` without `--purge` destroyed the namespace, volumes and data), R-5 (`generate --out` deleted any existing directory), S-18 (Tomcat manager reachable through `..;` paths), R-6 (interrupted Tomcat extraction trusted), R-7 (partial backup downloads), R-8/R-9 (time-zone dependent backup age/retention and MapProxy backup ids), R-10 (unwritable journal), R-11 (wrong-typed configuration), S-19 (secret redaction forms), G-1 (QGIS public probe), G-2 (custom ports, limitation only).

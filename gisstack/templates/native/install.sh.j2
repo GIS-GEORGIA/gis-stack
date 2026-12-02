@@ -13,7 +13,7 @@ set -Eeuo pipefail
 trap 'echo "ERROR: failed near line $LINENO (step: ${CURRENT_STEP:-init})" >&2' ERR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALL_STEPS="base{% if c.postgis %} postgis{% endif %}{% if c.tomcat %} tomcat{% endif %}{% if c.geoserver %} geoserver{% endif %}{% if c.qgis_server %} qgis{% endif %}{% if c.mapproxy %} mapproxy{% endif %}{% if c.caddy %} caddy{% endif %}{% if c.webmap %} webmap{% endif %} backup firewall"
+ALL_STEPS="base{% if c.postgis %} postgis{% endif %}{% if c.tomcat %} tomcat{% endif %}{% if c.geoserver %} geoserver{% endif %}{% if c.qgis_server %} qgis{% endif %}{% if c.mapproxy %} mapproxy{% endif %}{% if c.caddy %} caddy{% endif %}{% if c.nginx %} nginx{% endif %}{% if not proxy %} webexternal{% endif %}{% if c.webmap %} webmap{% endif %} backup firewall"
 
 # ---------------------------------------------------------------- helpers
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -427,6 +427,91 @@ PY
   systemctl restart gisstack-mapproxy.service
 }
 {% endif %}
+{% if proxy %}
+
+# ---------------------------------------------------------------- web server switching
+# The replacement is installed, configured and validated while the current web server keeps running; only then do ports 80/443 change hands, and
+# the previous one is started again if the new one does not answer.  Nothing of the previous one is removed (configuration and certificates stay).
+WEB_PORTS="{{ nginx.https_port if tls != 'none' else nginx.http_port }}{% if tls != 'none' %} {{ nginx.http_port }}{% endif %}"
+check_web_ports() {    # die when a port the web server needs is held by anything other than gisstack's own web servers
+  local port pid cg
+  command -v ss >/dev/null || return 0
+  for port in $WEB_PORTS; do
+    for pid in $(ss -Hltnp "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+      cg="$(cat "/proc/$pid/cgroup" 2>/dev/null || true)"
+      case "$cg" in */caddy.service*|*/gisstack-nginx.service*) continue ;; esac
+      die "port $port is in use by $(cat "/proc/$pid/comm" 2>/dev/null || echo "pid $pid") (not a gis-stack web server). Nothing was changed; stop it or see: gisstack scan"
+    done
+  done
+}
+web_answers() {        # does the web server on this machine answer for our domain, and can it reach the backends that are running?
+  local _ code base resolve
+  base={{ (scheme ~ '://' ~ domain) | shq }}
+  resolve={{ (nginx.host ~ ':' ~ (nginx.https_port if tls != 'none' else nginx.http_port) ~ ':127.0.0.1') | shq }}
+  for _ in $(seq 1 30); do
+    code="$(curl -sk -m 5 -o /dev/null -w '%{http_code}' --resolve "$resolve" "$base/" || true)"
+    case "$code" in 000|502|503|504|"") sleep 2 ;; *) break ;; esac
+  done
+  case "$code" in 000|502|503|504|"") echo "the web server does not answer at $base/ (HTTP ${code:-000})" >&2; return 1 ;; esac
+{% if c.mapproxy %}
+  if curl -sf -m 5 -o /dev/null http://127.0.0.1:8081/demo/; then
+    code="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' --resolve "$resolve" "$base/mapproxy/demo/" || true)"
+    case "$code" in 000|404|502|503|504|"") echo "MapProxy runs but $base/mapproxy/demo/ answers HTTP ${code:-000}" >&2; return 1 ;; esac
+  fi
+{% endif %}
+{% if c.geoserver %}
+  if curl -sf -m 10 -o /dev/null "http://127.0.0.1:$TOMCAT_PORT/geoserver/ows?service=wms&request=GetCapabilities"; then
+    code="$(curl -sk -m 30 -o /dev/null -w '%{http_code}' --resolve "$resolve" "$base/geoserver/ows?service=wms&request=GetCapabilities" || true)"
+    case "$code" in 000|404|502|503|504|"") echo "GeoServer runs but is not reachable through the web server (HTTP ${code:-000})" >&2; return 1 ;; esac
+  fi
+{% endif %}
+}
+keep_previous() {      # keep_previous <file-or-dir>: a copy of what is about to be replaced (never deleted automatically)
+  [ -e "$1" ] || return 0
+  local d; d="/etc/gisstack/previous/$(date +%Y%m%d-%H%M%S)-$$"
+  install -d -m 700 /etc/gisstack/previous "$d"
+  cp -a "$1" "$d/"
+  PREVIOUS="$d/$(basename "$1")"
+  log "previous $1 saved in $d"
+}
+activate_web() {       # activate_web <new-unit> <other-unit> <restore-command>: hand ports 80/443 to <new-unit>, or put everything back
+  local new="$1" other="$2" restore="$3" other_was=0
+  check_web_ports
+  if systemctl is-active -q "$other" 2>/dev/null; then other_was=1; log "stopping $other (it comes back if $new does not work)"; systemctl stop "$other"; fi
+  if systemctl restart "$new" && web_answers && { [ -z "${WEB_AFTER:-}" ] || "$WEB_AFTER"; }; then
+    systemctl enable "$new" >/dev/null 2>&1
+    if systemctl cat "$other" >/dev/null 2>&1; then systemctl disable "$other" >/dev/null 2>&1 || true; fi
+    return 0
+  fi
+  journalctl --no-pager -n 30 -u "$new" >&2 || true
+  if [ "$other_was" = 0 ] && [ -z "$restore" ] && systemctl is-active -q "$new"; then
+    # nothing to go back to (first installation, or the same configuration run again): it stays running, e.g. while a certificate is still pending
+    systemctl enable "$new" >/dev/null 2>&1
+    warn "$new is running but did not pass the check above; look at: journalctl -u $new"
+    return 0
+  fi
+  systemctl stop "$new" || true
+  if [ -n "$restore" ]; then "$restore"; systemctl restart "$new" || true; fi
+  if [ "$other_was" = 1 ]; then
+    systemctl disable "$new" >/dev/null 2>&1 || true
+    systemctl stop "$new" || true
+    systemctl start "$other" && log "$other is running again: nothing was switched"
+  fi
+  die "$new could not be activated (see the messages above)"
+}
+{% endif %}
+{% if not proxy %}
+
+step_webexternal() {   # web_server = external: gisstack's own web servers are stopped and disabled; their files and certificates stay
+  local u
+  for u in caddy.service gisstack-nginx.service; do
+    if [ -f "/etc/systemd/system/$u" ] && grep -q gisstack "/etc/systemd/system/$u"; then
+      systemctl disable --now "$u" >/dev/null 2>&1 || true
+      log "$u stopped and disabled (external web server mode)"
+    fi
+  done
+}
+{% endif %}
 {% if c.caddy %}
 
 step_caddy() {
@@ -442,9 +527,13 @@ step_caddy() {
     rm -rf "$ctmp"
   fi
   ensure_user caddy /var/lib/caddy
-  install -d /etc/caddy
+  install -d /etc/caddy /etc/gisstack/caddy.d
+  # validate the new file where it is, before it replaces anything
+  /usr/local/bin/caddy validate --config "$HERE/config/Caddyfile" --adapter caddyfile
+  PREVIOUS=""
+  if [ -f /etc/caddy/Caddyfile ] && ! cmp -s "$HERE/config/Caddyfile" /etc/caddy/Caddyfile; then keep_previous /etc/caddy/Caddyfile; fi
+  CADDY_PREVIOUS="$PREVIOUS"
   install -m 644 "$HERE/config/Caddyfile" /etc/caddy/Caddyfile
-  /usr/local/bin/caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
   clear_mask caddy.service
   cat > /etc/systemd/system/caddy.service <<'UNIT'
 [Unit]
@@ -469,9 +558,108 @@ Environment=XDG_DATA_HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy/config
 WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload
-  systemctl enable caddy.service
-  systemctl restart caddy.service
+  local restore=""
+  if [ -n "$CADDY_PREVIOUS" ] && systemctl is-active -q caddy.service; then restore=restore_caddy; fi
+  activate_web caddy.service gisstack-nginx.service "$restore"
 }
+restore_caddy() { install -m 644 "$CADDY_PREVIOUS" /etc/caddy/Caddyfile; log "previous Caddyfile restored"; }
+{% endif %}
+{% if c.nginx %}
+
+# Nginx comes from the distribution; gisstack runs it as its own unit (gisstack-nginx.service) with its own configuration in /etc/gisstack/nginx.
+# /etc/nginx and the distribution's nginx.service are never modified.
+install_nginx_package() {
+  command -v nginx >/dev/null && command -v openssl >/dev/null && return 0
+  local had=0 policy=0
+  command -v nginx >/dev/null && had=1
+  if [ "$FAMILY" = deb ] && [ "$had" = 0 ] && [ ! -e /usr/sbin/policy-rc.d ]; then      # the package would start its own default site on port 80
+    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d; policy=1
+  fi
+  local ok=1
+  pkg_install nginx openssl || ok=0
+  if [ "$policy" = 1 ]; then rm -f /usr/sbin/policy-rc.d; fi
+  [ "$ok" = 1 ] || die "cannot install nginx"
+  if [ "$had" = 0 ]; then systemctl disable --now nginx.service >/dev/null 2>&1 || true; fi
+}
+nginx_prepare_config() {   # nginx_prepare_config <dir>: complete configuration with the values of this machine
+  local d="$1" u=www-data
+  id "$u" >/dev/null 2>&1 || u=nginx
+  cp "$HERE"/config/nginx/*.conf "$HERE"/config/nginx/*.inc "$HERE"/config/nginx/selfsigned.sh "$d/"
+  sed -i "s/@NGINX_USER@/$u/" "$d/nginx.conf"
+  [ "$FAMILY" = deb ] || sed -i '\|/etc/nginx/modules-enabled/|s|.*|include /usr/share/nginx/modules/*.conf;|' "$d/nginx.conf"
+  [ -e /proc/net/if_inet6 ] || sed -i '/#ipv6$/d' "$d/site.inc"
+}
+step_nginx() {
+  check_web_ports
+  if [ "$FAMILY" = rpm ] && command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ] && ! getsebool httpd_can_network_connect 2>/dev/null | grep -q ' on$'; then
+    if [ "${GISSTACK_SELINUX_ALLOW_PROXY:-0}" = 1 ]; then setsebool -P httpd_can_network_connect 1
+    else die "SELinux does not let Nginx reach the backends. Allow it with: sudo setsebool -P httpd_can_network_connect 1   (or re-run with GISSTACK_SELINUX_ALLOW_PROXY=1). Nothing was changed."; fi
+  fi
+  install_nginx_package
+  install -d -m 755 /etc/gisstack/nginx.d /var/www/gisstack/acme /var/lib/gisstack/nginx
+{% if tls != 'none' %}
+{% if nginx.cert_mode == 'provided' %}
+  [ -r {{ nginx.cert | shq }} ] && [ -r {{ nginx.key | shq }} ] || die "certificate or key not readable: {{ nginx.cert | shdq }} / {{ nginx.key | shdq }}"
+{% else %}
+  sh "$HERE/config/nginx/selfsigned.sh" /etc/gisstack/nginx/tls {{ nginx.host | shq }}
+{% endif %}
+{% endif %}
+  # build the new configuration beside the current one and let nginx check it before anything is replaced
+  local new=/etc/gisstack/nginx.new
+  rm -rf "$new"; install -d -m 755 "$new"
+  nginx_prepare_config "$new"
+  nginx -t -c "$new/nginx.conf" || { rm -rf "$new"; die "the generated Nginx configuration is not valid; nothing was changed"; }
+  PREVIOUS=""
+  if [ -f /etc/gisstack/nginx/nginx.conf ]; then keep_previous /etc/gisstack/nginx; fi
+  NGINX_PREVIOUS="$PREVIOUS"
+  install -d -m 755 /etc/gisstack/nginx
+  cp "$new"/* /etc/gisstack/nginx/
+  rm -rf "$new"
+  cat > /etc/systemd/system/gisstack-nginx.service <<UNIT
+[Unit]
+Description=Nginx web server (gisstack)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=$(command -v nginx) -t -q -c /etc/gisstack/nginx/nginx.conf
+ExecStart=$(command -v nginx) -c /etc/gisstack/nginx/nginx.conf -g 'daemon off;'
+ExecReload=$(command -v nginx) -c /etc/gisstack/nginx/nginx.conf -s reload
+KillSignal=SIGQUIT
+TimeoutStopSec=15s
+Restart=on-failure
+LimitNOFILE=1048576
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  local restore=""
+  if [ -n "$NGINX_PREVIOUS" ] && systemctl is-active -q gisstack-nginx.service; then restore=restore_nginx; fi
+{% if tls != 'none' and nginx.cert_mode == 'acme' %}
+  WEB_AFTER=nginx_certificate
+{% endif %}
+  activate_web gisstack-nginx.service caddy.service "$restore"
+  WEB_AFTER=""
+}
+restore_nginx() {      # the configuration files only: certificates were never replaced
+  cp "$NGINX_PREVIOUS"/*.conf "$NGINX_PREVIOUS"/*.inc "$NGINX_PREVIOUS"/selfsigned.sh /etc/gisstack/nginx/
+  log "previous Nginx configuration restored"
+}
+{% if tls != 'none' and nginx.cert_mode == 'acme' %}
+nginx_certificate() {      # Let's Encrypt through certbot (HTTP-01 over the running Nginx); renewal is certbot's own timer
+  command -v certbot >/dev/null || pkg_install certbot || return 1
+  certbot certonly --non-interactive --agree-tos --email {{ cfg.email | shq }} --webroot -w /var/www/gisstack/acme -d {{ nginx.host | shq }} \
+    --keep-until-expiring --deploy-hook 'systemctl reload gisstack-nginx.service' || return 1
+  ln -sfn {{ ('/etc/letsencrypt/live/' ~ nginx.host ~ '/fullchain.pem') | shq }} /etc/gisstack/nginx/tls/fullchain.pem
+  ln -sfn {{ ('/etc/letsencrypt/live/' ~ nginx.host ~ '/privkey.pem') | shq }} /etc/gisstack/nginx/tls/privkey.pem
+  rm -f /etc/gisstack/nginx/tls/.gisstack-selfsigned
+  systemctl reload gisstack-nginx.service
+}
+{% endif %}
 {% endif %}
 {% if c.webmap %}
 

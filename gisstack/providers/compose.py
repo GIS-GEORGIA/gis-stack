@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any, Callable
 
+from .. import webserver
 from ..core.errors import DeployError
 from . import common, native
 
@@ -16,11 +17,16 @@ def runtime(cfg: dict[str, Any]) -> str:
     return "podman" if cfg.get("runtime") == "podman" else "docker"
 
 
-_COMPOSE_SVC = {"qgis_server": "qgis", "webmap": "caddy"}
+_COMPOSE_SVC = {"qgis_server": "qgis"}
 
 
-def service(comp: str) -> str:
-    return _COMPOSE_SVC.get(comp, comp)
+def _proxy(cfg: dict[str, Any]) -> str:
+    return webserver.active(cfg.get("components") or {}) or "caddy"
+
+
+def service(comp: str, cfg: dict[str, Any]) -> str:
+    """The compose service of a component; the web map is served by whichever web server is selected."""
+    return _proxy(cfg) if comp == "webmap" else _COMPOSE_SVC.get(comp, comp)
 
 
 def _project_filter(cfg: dict[str, Any]) -> str:
@@ -29,7 +35,7 @@ def _project_filter(cfg: dict[str, Any]) -> str:
 
 def status_script(cfg: dict[str, Any], checks: list[dict[str, Any]]) -> str:
     rt, p = runtime(cfg), cfg["project"]
-    prelude = common.public_port_prelude(rt, _project_filter(cfg), cfg.get("tls", "internal") != "none")     # Caddy's real host port, for the public probes (S-3)
+    prelude = common.public_port_prelude(rt, _project_filter(cfg), cfg.get("tls", "internal") != "none", _proxy(cfg))     # the proxy's real host port, for the public probes (S-3)
     if rt == "podman":
         # `podman compose ps` is whatever compose provider is installed: podman-compose rejects `-a` and prints no JSON.  The engine itself answers the same
         # question with every provider (both set the com.docker.compose.* labels), so ask it.
@@ -95,8 +101,8 @@ def rows(cfg: dict[str, Any], ids: list[str], parsed: dict[str, Any], checks: li
     rows = []
     for comp in ids:
         r = common.row(cfg, comp)
-        it = by_svc.get(service(comp))
-        r["unit"] = service(comp)
+        it = by_svc.get(service(comp, cfg))
+        r["unit"] = service(comp, cfg)
         if not it:
             r["state"], r["detail"] = "missing", "container not created"
         else:
@@ -113,7 +119,7 @@ def rows(cfg: dict[str, Any], ids: list[str], parsed: dict[str, Any], checks: li
                 r["state"] = "failed"
             r["detail"] = str(it.get("Status", st))
             r["since"] = str(it.get("RunningFor", "") or it.get("Status", ""))
-            ip = parsed["ips"].get(service(comp), "") if st == "running" else ""
+            ip = parsed["ips"].get(service(comp, cfg), "") if st == "running" else ""
             for pub in it.get("Publishers") or []:
                 tgt, port = pub.get("TargetPort"), pub.get("PublishedPort")
                 proto = pub.get("Protocol", "tcp")
@@ -143,7 +149,7 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
     rt, p = runtime(cfg), cfg["project"]
     svcs: list[str] = []
     for comp in order:
-        s = service(comp)
+        s = service(comp, cfg)
         if s not in svcs:
             svcs.append(s)
     names = " ".join(svcs)
@@ -170,10 +176,10 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
 def logs_script(cfg: dict[str, Any], comp: str, n: int, follow: bool) -> str:
     f = " -f" if follow else ""
     if runtime(cfg) == "podman":                                        # podman-compose has no --no-color; the engine's own `logs` works with every provider
-        return (f'id=$(podman ps -a -q {_project_filter(cfg)} --filter label=com.docker.compose.service={service(comp)} | head -n1)\n'
-                f'[ -n "$id" ] || {{ echo "{service(comp)}: container not found" >&2; exit 1; }}\n'
+        return (f'id=$(podman ps -a -q {_project_filter(cfg)} --filter label=com.docker.compose.service={service(comp, cfg)} | head -n1)\n'
+                f'[ -n "$id" ] || {{ echo "{service(comp, cfg)}: container not found" >&2; exit 1; }}\n'
                 f'podman logs --tail {n}{f} "$id"\n')
-    return f"{runtime(cfg)} compose -p {cfg['project']} logs --no-color --tail {n}{f} {service(comp)}\n"
+    return f"{runtime(cfg)} compose -p {cfg['project']} logs --no-color --tail {n}{f} {service(comp, cfg)}\n"
 
 
 def clean_args(short: list[str], purge: bool, remove_postgres: bool, force_postgres: bool) -> list[str]:
@@ -183,4 +189,4 @@ def clean_args(short: list[str], purge: bool, remove_postgres: bool, force_postg
 
 
 def apply_args(component: str) -> list[str]:
-    return ["only", {"qgis_server": "qgis", "webmap": "caddy"}.get(component, component)]       # the web map is served by Caddy
+    return ["only", {"qgis_server": "qgis"}.get(component, component)]       # up.sh maps `webmap` to the selected web server

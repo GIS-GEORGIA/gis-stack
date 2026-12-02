@@ -31,6 +31,8 @@ function addLayer(l) {
 function fill(d) {
   $("#project").value = d.project; $("#domain").value = d.domain; $("#email").value = d.email;
   opts("#tls", CAT.tls_modes, d.tls);
+  opts("#web_server", CAT.web_servers, d.web_server || webModeOf(d.components));
+  $("#ng_cert").value = (d.nginx || {}).cert_file || ""; $("#ng_key").value = (d.nginx || {}).key_file || "";
   checks("#components", CAT.components, "comp", Object.keys(d.components).filter((k) => d.components[k]));
   opts("#pg_version", CAT.postgres_versions, d.postgres.version, (v) => "PostgreSQL " + v);
   $("#pg_db").value = d.postgres.db; $("#pg_user").value = d.postgres.user; $("#pg_password").value = "";
@@ -58,7 +60,21 @@ function fill(d) {
   $("#k8s_ns").value = d.k8s.namespace; $("#k8s_sc").value = d.k8s.storage_class; $("#k8s_svc").value = d.k8s.service_type;
   opts("#deploy_target", CAT.targets, d.deploy_target);
   document.querySelectorAll('input[name="comp"],#gs_channel').forEach((e) => e.addEventListener("change", tomcatNote));
+  ["caddy", "nginx"].forEach((id) => { const g = gridBox(id); if (g) g.addEventListener("change", () => webTicked(id, g.checked)); });
+  $("#web_server").onchange = () => setWebTicks($("#web_server").value);
+  setWebTicks($("#web_server").value);
   tomcatNote();
+}
+
+// the web server select and the two component ticks always say the same thing
+function webModeOf(comps) { return comps.nginx ? "nginx" : (comps.caddy === false ? "external" : "caddy"); }
+function setWebTicks(mode) {
+  ["caddy", "nginx"].forEach((id) => { const g = gridBox(id); if (g) g.checked = id === mode; });
+  syncBars();
+}
+function webTicked(id, on) {
+  $("#web_server").value = on ? id : (picked("comp").includes("caddy") ? "caddy" : picked("comp").includes("nginx") ? "nginx" : "external");
+  setWebTicks($("#web_server").value);
 }
 
 function tomcatNote() {
@@ -81,7 +97,8 @@ function collect() {
   const cfg = {
     project: $("#project").value.trim(), domain: $("#domain").value.trim(), email: $("#email").value.trim(),
     tls: $("#tls").value, targets, deploy_target: $("#deploy_target").value, runtime: $("#runtime").value,
-    components: comp,
+    components: comp, web_server: $("#web_server").value,
+    nginx: {cert_file: $("#ng_cert").value.trim(), key_file: $("#ng_key").value.trim()},
     postgres: {version: $("#pg_version").value, db: $("#pg_db").value.trim(), user: $("#pg_user").value.trim(),
       password: $("#pg_password").value, extensions: picked("ext"), ram_gb: num("#pg_ram"), max_connections: num("#pg_maxconn"),
       remote_access: $("#pg_remote").checked, allowed_cidr: $("#pg_cidr").value.trim()},

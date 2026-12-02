@@ -55,6 +55,12 @@ jobs:
           GISSTACK_TEST_INSTALLER: "1"
           GISSTACK_TEST_DISTROS: ${{ matrix.distro }}
         run: python -m unittest discover -s tests -p 'test_mapproxy_python.py' -v
+      - name: Native web servers (switch between Caddy and Nginx, roll back, external)
+        if: matrix.distro == 'ubuntu-24.04'
+        env:
+          GISSTACK_TEST_INSTALLER: "1"
+          GISSTACK_TEST_DISTROS: ${{ matrix.distro }}
+        run: python -m unittest discover -s tests -p 'test_webserver_native.py' -v
       - name: deb / rpm packages installed with apt / dnf
         env:
           GISSTACK_TEST_INSTALLER: "1"
@@ -103,6 +109,7 @@ jobs:
           GISSTACK_TEST_INTEGRATION=1 python -m unittest discover -s tests -p 'test_custom_ports.py' -v
           GISSTACK_TEST_INTEGRATION=1 python -m unittest discover -s tests -p 'test_pg_ready.py' -v
           GISSTACK_TEST_INTEGRATION=1 python -m unittest discover -s tests -p 'test_limits.py' -v
+          GISSTACK_TEST_INTEGRATION=1 python -m unittest discover -s tests -p 'test_webserver_compose.py' -v
 
   browser:
     name: browser end-to-end (Playwright)

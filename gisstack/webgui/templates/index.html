@@ -50,8 +50,14 @@
     </div>
     <div class="row">
       <div class="f w"><span>HTTPS</span><select id="tls"></select></div>
+      <div class="f w"><span>Web სერვერი</span><select id="web_server"></select></div>
+    </div>
+    <div class="row">
+      <div class="f w"><span>Nginx: საკუთარი სერტიფიკატი (გზა სერვერზე)</span><input id="ng_cert"></div>
+      <div class="f w"><span>Nginx: საკუთარი გასაღები (გზა სერვერზე)</span><input id="ng_key"></div>
     </div>
     <div class="compbar" data-comp="caddy"></div>
+    <div class="compbar" data-comp="nginx"></div>
     <div class="compbar" id="projbar">
       <b>შენახული პროექტები</b>
       <select id="proj_sel"></select>

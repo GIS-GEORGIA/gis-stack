@@ -40,6 +40,8 @@ COMPONENTS: dict[str, dict[str, Any]] = {
                   "restorable_on": ("compose", "podman", "k8s"), "optional": False},
     "caddy": {"workload": "caddy", "file": "caddy.tar.gz", "kind": "files", "path": "/data", "marker": None,
               "restorable_on": ("compose", "podman", "k8s"), "optional": False},
+    "nginx": {"workload": "nginx", "file": "nginx.tar.gz", "kind": "files", "path": "/var/lib/gisstack-nginx", "marker": None,
+              "restorable_on": ("compose", "podman", "k8s"), "optional": False},
     "qgis": {"workload": "qgis_server", "file": "qgis.tar.gz", "kind": "files", "path": "/etc/qgisserver", "marker": None,
              "restorable_on": ("k8s",), "optional": False},
     "mapproxy_config": {"workload": "mapproxy", "file": "mapproxy-config.tar.gz", "kind": "files", "path": "/etc/mapproxy", "marker": None,

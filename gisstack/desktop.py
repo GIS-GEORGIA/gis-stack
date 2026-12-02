@@ -19,7 +19,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Any
 
-from . import __version__, catalog, config, deploy, discover, existing, generate, i18n, ops, preflight, projects, services, settings, updater
+from . import __version__, catalog, config, deploy, discover, existing, generate, i18n, ops, preflight, projects, services, settings, updater, webserver
 from .core import paths
 
 # ---------------------------------------------------------------- language and theme
@@ -293,7 +293,38 @@ class App(tk.Tk):
         self.tls_map = {tr(t["ka"]): t["id"] for t in catalog.TLS_MODES}
         self.tls_var = tk.StringVar(value=next(k for k, v in self.tls_map.items() if v == self.d["tls"]))
         ttk.Combobox(f, textvariable=self.tls_var, values=list(self.tls_map), state="readonly", width=60).grid(row=3, column=1, sticky="w", padx=6)
-        self._comp_bars(f, 4, ["caddy"])
+        ttk.Label(f, text="Web სერვერი").grid(row=4, column=0, sticky="w", padx=6, pady=3)
+        self.web_map = {tr(m["ka"]): m["id"] for m in catalog.WEB_SERVERS}
+        mode = self.d.get("web_server") or webserver.active(self.d["components"]) or "external"
+        self.web_var = tk.StringVar(value=next(k for k, v in self.web_map.items() if v == mode))
+        box = ttk.Combobox(f, textvariable=self.web_var, values=list(self.web_map), state="readonly", width=60)
+        box.grid(row=4, column=1, sticky="w", padx=6)
+        box.bind("<<ComboboxSelected>>", lambda _e: self._web_selected())
+        for p in webserver.PROXIES:
+            self.checks["comp"][p].trace_add("write", lambda *_a, p=p: self._web_ticked(p))
+        self._entry(f, "Nginx: საკუთარი სერტიფიკატი (გზა სერვერზე)", "nginx.cert_file", 5)
+        self._entry(f, "Nginx: საკუთარი გასაღები (გზა სერვერზე)", "nginx.key_file", 6)
+        self._comp_bars(f, 7, ["caddy", "nginx"])
+
+    def _web_selected(self) -> None:
+        """The web server list and the two component ticks always say the same thing."""
+        mode = self.web_map[self.web_var.get()]
+        for p in webserver.PROXIES:
+            self.checks["comp"][p].set(p == mode)
+
+    def _web_ticked(self, proxy: str) -> None:
+        if getattr(self, "_web_syncing", False):
+            return
+        self._web_syncing = True
+        try:
+            if self.checks["comp"][proxy].get():
+                for p in webserver.PROXIES:
+                    if p != proxy:
+                        self.checks["comp"][p].set(False)
+            mode = webserver.active({p: self.checks["comp"][p].get() for p in webserver.PROXIES}) or "external"
+            self.web_var.set(next(k for k, v in self.web_map.items() if v == mode))
+        finally:
+            self._web_syncing = False
 
     def _tab_components_vars(self):
         """The on/off ticks are created first so every tab's per-program bar can share them."""
@@ -786,6 +817,7 @@ class App(tk.Tk):
             put(cfg, path, self._get(path))
         cfg["tls"] = self.tls_map[self.tls_var.get()]
         cfg["components"] = {k: v.get() for k, v in self.checks["comp"].items()}
+        cfg["web_server"] = self.web_map[self.web_var.get()]
         cfg["postgres"]["extensions"] = [k for k, v in self.checks["ext"].items() if v.get()]
         cfg["geoserver"]["channel"] = self.ch_map[self.ch_var.get()]
         cfg["geoserver"]["extensions"] = [k for k, v in self.checks["gsext"].items() if v.get()]
@@ -1046,6 +1078,8 @@ class App(tk.Tk):
             for iid, v in self.checks[name].items():
                 v.set(iid in selected)
         self.tls_var.set(next((k for k, v in self.tls_map.items() if v == d["tls"]), self.tls_var.get()))
+        mode = d.get("web_server") or webserver.active(d["components"]) or "external"
+        self.web_var.set(next((k for k, v in self.web_map.items() if v == mode), self.web_var.get()))
         self.ch_var.set(next((k for k, v in self.ch_map.items() if v == d["geoserver"]["channel"]), self.ch_var.get()))
         self.layers_txt.delete("1.0", "end")
         self.layers_txt.insert("1.0", layers_to_text(d["mapproxy"]["layers"]))

@@ -98,7 +98,7 @@ class HardenedStack(unittest.TestCase):
         cfg = self.deploy(True)
         for svc, caps in hardening.CAPS.items():
             service = {"qgis": "qgis"}.get(svc, svc)
-            if svc == "init" or svc == "tomcat":
+            if svc in ("init", "tomcat", "nginx"):           # not in this Caddy stack; Nginx's kernel view is checked in test_webserver_compose.py
                 continue
             insp = sh("docker", "inspect", "--format", "{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}", self.ctr(service)).stdout
             self.assertIn('["ALL"]', insp, service)

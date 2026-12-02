@@ -13,6 +13,7 @@ function load() {
 }
 export const getConn = () => conn;
 export const getConfig = () => config;
+export function replaceConfig(next) { config = next; }
 export function onConn(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export async function setConn(next) {
   conn = Object.assign({}, DEFAULT, next, { ssh: Object.assign({}, DEFAULT.ssh, next.ssh || {}) });

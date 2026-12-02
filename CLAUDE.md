@@ -1,7 +1,7 @@
 # gis-stack — პროექტის კონტექსტი Claude Code-ისთვის
 
 Python პაკეტი `gisstack`: Jinja2 შაბლონებით აგენერირებს GIS სტეკს (PostgreSQL/PostGIS, Tomcat,
-GeoServer, QGIS Server, MapProxy, Caddy, ორენოვანი Leaflet ვებ რუკა, React Native და Flutter)
+GeoServer, QGIS Server, MapProxy, Caddy ან Nginx, ორენოვანი Leaflet ვებ რუკა, React Native და Flutter)
 სამ სამიზნეზე: native (apt/dnf), compose (docker/podman), k8s. GUI: Flask ვებ (`gisstack web`)
 და Tkinter (`gisstack desktop`). პაკეტები: `packaging/build.sh deb|rpm`.
 
@@ -140,6 +140,11 @@ GeoServer, QGIS Server, MapProxy, Caddy, ორენოვანი Leaflet ვ
 - Bash heredoc-ში `EOF` შიდა ტექსტი ხურავს გარე heredoc-ს — გამოიყენე უნიკალური ტერმინატორი.
 - `pkill -f` შეიძლება საკუთარ shell-ს მოკლას — გამოიყენე PID.
 - JSX `{{ }}` ეჯახება Jinja-ს; RN შაბლონებში StyleSheet გამოიყენე.
+
+## Web სერვერი (`gisstack/webserver.py`, `webproxy.py`, `templates/nginx/`)
+- `web_server: caddy|nginx|external` მართავს კომპონენტებს `caddy`/`nginx`; ცალკე სერვისების სისტემა არ არის. გადართვის ლოგიკა გენერირებულ სკრიპტებშია (`install.sh` `activate_web`, `up.sh` `deploy_stack`, `apply.sh` `wait_proxy`). ახალი მარშრუტი = `Caddyfile.j2` **და** `route-*.inc.j2`.
+- `generate_bundle` არსებულ ბანდლს **ადგილზე** აახლებს (`_refresh`): კონტეინერების bind mount-ები inode-ზეა.
+- ტესტები: `tests/test_webserver.py`, `tests/integration/test_webserver_{compose,native}.py`. `docs/WEB-SERVERS.md`.
 
 ## მრავალი სერვერი (Phase 9, flag `multi_server`)
 - `gisstack/servers/{store,hostkey,service}.py`, `api/routes_servers.py`, `views/servers.js`, `tests/test_servers.py`, `docs/SERVERS.md`.

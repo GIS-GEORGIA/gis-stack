@@ -7,13 +7,14 @@ import os
 import re
 import shutil
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any, Iterable
 
 import jinja2
 
-from . import __version__, catalog, fsutil, hardening, pins, podman_guard
+from . import __version__, catalog, fsutil, hardening, pins, podman_guard, webserver
 from .core.errors import DeployError
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -71,6 +72,41 @@ def effective_components(cfg: dict[str, Any], target: str) -> dict[str, bool]:
     if target == "native" and comps["geoserver"]:
         comps["tomcat"] = True
     return comps
+
+
+NGINX_FILES = ("nginx.conf", "upstreams.inc", "proxy.inc", "site.inc", "tls.inc", "route-geoserver.inc", "route-mapproxy.inc", "route-qgis.inc",
+               "route-tomcat.inc", "route-web.inc")
+
+
+def nginx_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
+    """Everything the Nginx templates need that differs between the targets."""
+    ng = dict(cfg["nginx"])
+    host, _, port = str(cfg["domain"]).partition(":")
+    tls = cfg["tls"]
+    native = target == "native"
+    ng["host"] = host
+    ng["http_port"] = int(port) if port and tls == "none" and native else 80
+    ng["https_port"] = int(port) if port and tls != "none" and native else 443
+    # Compose publishes the container on HTTP_PORT / HTTPS_PORT from .env: only the start script knows the published HTTPS port
+    ng["redirect_port"] = "@HTTPS_PORT@" if target == "compose" else ng["https_port"]
+    ng["resolve"] = target == "compose"
+    ng["http2"] = not native                     # `http2 on` needs nginx 1.25.1+; distribution packages are older, containers are not
+    state = "/var/lib/gisstack/nginx" if native else "/var/lib/gisstack-nginx"
+    tls_dir = "/etc/gisstack/nginx/tls" if native else f"{state}/tls"
+    ng["acme_root"] = "/var/www/gisstack/acme" if native else f"{state}/acme"
+    ng["tls_dir"] = tls_dir
+    ng["cert"], ng["key"] = f"{tls_dir}/fullchain.pem", f"{tls_dir}/privkey.pem"
+    if target == "k8s" and ng["tls_secret"]:
+        ng["cert_mode"], ng["cert"], ng["key"] = "provided", "/etc/nginx/certs/tls.crt", "/etc/nginx/certs/tls.key"
+    elif target == "compose" and ng["cert_file"]:
+        ng["cert_mode"], ng["cert"], ng["key"] = "provided", "/etc/nginx/certs/fullchain.pem", "/etc/nginx/certs/privkey.pem"
+    elif native and ng["cert_file"]:
+        ng["cert_mode"], ng["cert"], ng["key"] = "provided", ng["cert_file"], ng["key_file"]
+    elif tls == "auto":
+        ng["cert_mode"] = "acme" if native else "missing"
+    else:
+        ng["cert_mode"] = "selfsigned"
+    return ng
 
 
 def webmap_conf(cfg: dict[str, Any], comps: dict[str, bool], basemap_url: str, attr: str) -> dict[str, Any]:
@@ -144,7 +180,7 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
     bm = next((b for b in catalog.BASEMAPS if b["id"] == wm["basemap"]), catalog.BASEMAPS[-1])
     basemap_url = wm["basemap_url"] or bm["url"]
 
-    # Native listens on 80/443 via Caddy; without Caddy services use own ports
+    # Native listens on 80/443 via the web server; without one (external) services use own ports
     extra_pkgs_image = [
         p for p in pg_packages(cfg, "deb")
         if p not in (f"postgresql-{pg['version']}-postgis-3", f"postgresql-{pg['version']}-postgis-3-scripts")
@@ -158,6 +194,8 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
         "cfg": cfg,
         "c": comps,
         "caddy_version": pins.CADDY_VERSION,
+        "proxy": webserver.active(comps),
+        "nginx": nginx_context(cfg, target),
         "pg": pg,
         "tomcat": cfg["tomcat"],
         "gs": cfg["geoserver"],
@@ -212,6 +250,8 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
             yield "native", "common/init.sql.j2", "native/config/init-extensions.sql", False
         if c["caddy"]:
             yield "native", "common/Caddyfile.j2", "native/config/Caddyfile", False
+        if c["nginx"]:
+            yield from _nginx_plan("native", "native/config/nginx")
         if c["mapproxy"]:
             yield "native", "common/mapproxy.yaml.j2", "native/config/mapproxy/mapproxy.yaml", False
             yield "native", "common/seed.yaml.j2", "native/config/mapproxy/seed.yaml", False
@@ -232,8 +272,10 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["postgis"]:
             yield "compose", "common/init.sql.j2", "compose/postgis/init/01-extensions.sql", False
             yield "compose", "compose/postgis.Dockerfile.j2", "compose/postgis/Dockerfile", False
-        if c["caddy"]:
+        if c["caddy"] or c["nginx"]:
+            # both configurations: the one not selected stays on disk so that a failed switch can start the previous proxy again (up.sh)
             yield "compose", "common/Caddyfile.j2", "compose/caddy/Caddyfile", False
+            yield from _nginx_plan("compose", "compose/nginx")
         if c["mapproxy"]:
             yield "compose", "common/mapproxy.yaml.j2", "compose/mapproxy/mapproxy.yaml", False
             yield "compose", "common/seed.yaml.j2", "compose/mapproxy/seed.yaml", False
@@ -257,11 +299,21 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["caddy"]:
             yield "k8s", "k8s/caddy.yaml.j2", "k8s/caddy.yaml", False
             yield "k8s", "common/Caddyfile.j2", "k8s/files/Caddyfile", False
+        if c["nginx"]:
+            yield "k8s", "k8s/nginx.yaml.j2", "k8s/nginx.yaml", False
+            yield from _nginx_plan("k8s", "k8s/files/nginx")
         if c["mapproxy"]:
             yield "k8s", "k8s/mapproxy.yaml.j2", "k8s/mapproxy.yaml", False
             yield "k8s", "common/mapproxy.yaml.j2", "k8s/files/mapproxy.yaml", False
             yield "k8s", "common/seed.yaml.j2", "k8s/files/seed.yaml", False
             yield "k8s", "common/mapproxy_app.py.j2", "k8s/files/app.py", False
+
+
+def _nginx_plan(target: str, dest: str) -> Iterable[tuple[str, str, str, bool]]:
+    for name in NGINX_FILES:
+        yield target, f"nginx/{name}.j2", f"{dest}/{name}", False
+    if target != "native":
+        yield target, "nginx/start.sh.j2", f"{dest}/start.sh", False
 
 
 def _shdq(value: Any) -> str:
@@ -315,6 +367,38 @@ def _make_tgz(src: Path, dest: Path) -> None:
                 tf.add(p, arcname=str(p.relative_to(src)))
 
 
+def _refresh(new: Path, old: Path) -> None:
+    """Make `old` (an earlier bundle) identical to `new` while keeping the files and directories that stay: running containers bind-mount them, and a
+    directory that is removed and created again leaves a container that was not re-created looking at the deleted one (MapProxy then loses its
+    configuration).  Files that are no longer part of the bundle are removed; directories are kept; symlinks are never followed."""
+    fresh = {p.relative_to(new) for p in new.rglob("*")}
+    for root, dirs, files in os.walk(old, topdown=False, followlinks=False):
+        for name in files + dirs:
+            p = Path(root) / name
+            rel = p.relative_to(old)
+            if p.is_symlink() or (p.is_file() and (rel not in fresh or not (new / rel).is_file())):
+                p.unlink()
+            elif p.is_dir() and rel in fresh and not (new / rel).is_dir():
+                shutil.rmtree(p)
+    for src in sorted(new.rglob("*")):
+        dst = old / src.relative_to(new)
+        if src.is_dir():
+            if not dst.is_dir():
+                dst.mkdir()
+                shutil.copymode(src, dst)
+            continue
+        mode = src.stat().st_mode & 0o777
+        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), mode)
+        try:
+            os.fchmod(fd, mode)                       # the final permissions before the first new byte (secrets)
+            os.ftruncate(fd, 0)
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "wb") as fh, src.open("rb") as inp:
+            shutil.copyfileobj(inp, fh)
+
+
 def generate_bundle(cfg: dict[str, Any], out_dir: str | os.PathLike) -> Path:
     """Write the full bundle to out_dir and return the path."""
     out = Path(out_dir)
@@ -325,7 +409,16 @@ def generate_bundle(cfg: dict[str, Any], out_dir: str | os.PathLike) -> Path:
         # used to delete whatever was there (found in the 2026-11 audit).  Every bundle has had a stack.json since the first release; new ones also carry BUNDLE_MARK.
         if not ((out / BUNDLE_MARK).is_file() or (out / "stack.json").is_file()):
             raise DeployError(f"{out} exists, is not empty and is not a gis-stack bundle - refusing to delete it. Choose a new or empty directory.")
-        shutil.rmtree(out)
+        with tempfile.TemporaryDirectory(prefix="gisstack-bundle-") as staging:
+            _render_bundle(cfg, Path(staging) / "bundle")
+            fsutil.private_dir(out)
+            _refresh(Path(staging) / "bundle", out)
+        return out
+    _render_bundle(cfg, out)
+    return out
+
+
+def _render_bundle(cfg: dict[str, Any], out: Path) -> None:
     fsutil.private_dir(out)            # the bundle holds secrets: owner-only from the start
     env = _env()
     targets = cfg["targets"]
@@ -350,12 +443,18 @@ def generate_bundle(cfg: dict[str, Any], out_dir: str | os.PathLike) -> Path:
             for name in ("mapproxy-requirements.txt", "mapproxy-requirements-py310.txt"):
                 _write(out / "native/config" / name, (TEMPLATE_DIR / "native" / name).read_text())
 
+    if webserver.active(cfg["components"]) == "nginx" and "native" in targets:
+        _write(out / "native/config/nginx/selfsigned.sh", (TEMPLATE_DIR / "nginx" / "selfsigned.sh").read_text(encoding="utf-8"))
+    if webserver.active(cfg["components"]):
+        for target_dir in [d for t, d in (("compose", "compose/nginx"), ("k8s", "k8s/files/nginx")) if t in targets and (out / d).is_dir()]:
+            _write(out / target_dir / "selfsigned.sh", (TEMPLATE_DIR / "nginx" / "selfsigned.sh").read_text(encoding="utf-8"))
+
     if cfg["components"]["webmap"]:
         if "native" in targets:
             _copy_tree(wm_tmp, out / "native" / "webmap")
         if "compose" in targets:
             _copy_tree(wm_tmp, out / "compose" / "webmap")
-        if "k8s" in targets and cfg["components"]["caddy"]:
+        if "k8s" in targets and webserver.active(cfg["components"]):
             _make_tgz(wm_tmp, out / "k8s" / "files" / "webmap.tgz")
 
     if cfg["components"]["mobile_templates"]:
@@ -371,7 +470,6 @@ def generate_bundle(cfg: dict[str, Any], out_dir: str | os.PathLike) -> Path:
     _write(out / "README.md", env.get_template("common/README.md.j2").render(**ctx_any))
     clean = {k: v for k, v in cfg.items() if k != "_meta"}
     _write(out / "stack.json", json.dumps(clean, indent=2, ensure_ascii=False), secret=True)
-    return out
 
 
 def bundle_zip_bytes(bundle_dir: str | os.PathLike) -> bytes:

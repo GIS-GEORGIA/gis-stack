@@ -430,7 +430,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_argument_builders(self):
         self.assertEqual(deploy.clean_args("native", ["qgis"], purge=True), ["--only", "qgis", "--purge"])
-        self.assertEqual(deploy.apply_args("k8s", "webmap"), ["only", "caddy"])
+        self.assertEqual(deploy.apply_args("k8s", "webmap"), ["only", "webmap"])      # apply.sh maps it to the selected web server
         self.assertEqual(providers.get("compose").clean_entry, "up.sh")
         self.assertEqual(providers.get("native").clean_entry, "uninstall.sh")
 

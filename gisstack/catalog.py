@@ -87,6 +87,14 @@ COMPONENTS = [
         "requires": [],
     },
     {
+        "id": "nginx",
+        "ka": "Nginx (reverse proxy + HTTPS)",
+        "en": "Nginx (reverse proxy + HTTPS)",
+        "desc_ka": "იგივე ერთი შესასვლელი Nginx-ით: /, /geoserver, /mapproxy, /qgis; Caddy-ს ალტერნატივა",
+        "default": False,
+        "requires": [],
+    },
+    {
         "id": "webmap",
         "ka": "ვებ რუკა (ორენოვანი KA/EN)",
         "en": "Web map (bilingual KA/EN)",
@@ -169,7 +177,7 @@ TARGETS = [
 RUNTIMES = ["docker", "podman"]
 TLS_MODES = [
     {"id": "auto", "ka": "ავტომატური Let's Encrypt (საჭიროა რეალური დომენი)"},
-    {"id": "internal", "ka": "Caddy-ს შიდა CA (ლოკალური/ინტრანეტი)"},
+    {"id": "internal", "ka": "შიდა სერტიფიკატი: Caddy-ს CA ან Nginx-ის თვითხელმოწერილი (ლოკალური/ინტრანეტი)"},
     {"id": "none", "ka": "HTTP მხოლოდ (TLS-ის გარეშე)"},
 ]
 BASEMAPS = [
@@ -181,6 +189,13 @@ BASEMAPS = [
      "attr": "&copy; OpenStreetMap contributors &copy; CARTO"},
     {"id": "custom", "ka": "საკუთარი XYZ URL", "url": "", "attr": ""},
     {"id": "none", "ka": "არცერთი", "url": "", "attr": ""},
+]
+
+
+WEB_SERVERS = [
+    {"id": "caddy", "ka": "Caddy (ავტომატური HTTPS)"},
+    {"id": "nginx", "ka": "Nginx"},
+    {"id": "external", "ka": "გარე web სერვერი / proxy (gisstack არ მართავს)"},
 ]
 
 
@@ -197,6 +212,7 @@ def ui_catalog() -> dict:
         "targets": TARGETS,
         "runtimes": RUNTIMES,
         "tls_modes": TLS_MODES,
+        "web_servers": WEB_SERVERS,
         "basemaps": BASEMAPS,
         "postgres_versions": POSTGRES_VERSIONS,
         "tomcat_majors": TOMCAT_MAJORS,

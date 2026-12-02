@@ -30,10 +30,10 @@ from .store import LOG, Store, sha256_file
 
 CHUNK = 1024 * 1024
 DB_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
-OPS_ID = {"postgres": "postgis", "geoserver": "geoserver", "caddy": "caddy", "qgis": "qgis_server", "mapproxy_config": "mapproxy", "mapproxy_cache": "mapproxy"}
-CFG_ENABLED = {"postgres": "postgis", "geoserver": "geoserver", "caddy": "caddy", "qgis": "qgis_server", "mapproxy_config": "mapproxy", "mapproxy_cache": "mapproxy"}
+OPS_ID = {"postgres": "postgis", "geoserver": "geoserver", "caddy": "caddy", "nginx": "nginx", "qgis": "qgis_server", "mapproxy_config": "mapproxy", "mapproxy_cache": "mapproxy"}
+CFG_ENABLED = {"postgres": "postgis", "geoserver": "geoserver", "caddy": "caddy", "nginx": "nginx", "qgis": "qgis_server", "mapproxy_config": "mapproxy", "mapproxy_cache": "mapproxy"}
 DEADLINE = 6 * 3600
-SENSITIVE = {"geoserver": "GeoServer's own credential hashes", "caddy": "TLS private keys", "qgis": "QGIS projects can contain database credentials"}
+SENSITIVE = {"geoserver": "GeoServer's own credential hashes", "caddy": "TLS private keys", "nginx": "TLS private keys", "qgis": "QGIS projects can contain database credentials"}
 
 
 def pg_major(version: str) -> int:

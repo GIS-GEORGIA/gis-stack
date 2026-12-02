@@ -19,9 +19,104 @@ fi
 
 mkdir -p tomcat/webapps qgis/projects
 
+# ---------------------------------------------------------------- web server (Caddy | Nginx | external)
+PROXY={{ (proxy or '') | shq }}
+PROJECT={{ project | shq }}
+compose() { $COMPOSE --env-file .env "$@"; }
+proxy_ids() {     # proxy_ids <service> [-a]: container ids of that web server in this project
+  "$RUNTIME" ps ${2:-} -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
+}
+other_proxies() {  # the web servers that are NOT selected
+  local p; for p in caddy nginx; do [ "$p" = "$PROXY" ] || echo "$p"; done
+}
+running_other() { local p; for p in $(other_proxies); do proxy_ids "$p"; done; }
+remove_other() {   # containers only: volumes (certificates) and files are kept
+  local p ids
+  for p in $(other_proxies); do
+    ids="$(proxy_ids "$p" -a)"
+    [ -n "$ids" ] || continue
+    # shellcheck disable=SC2086
+    "$RUNTIME" rm -f $ids >/dev/null && echo "removed the container of the previous web server ($p); its volumes are kept"
+  done
+}
+{% if proxy %}
+validate_proxy() {
+  echo "== checking the $PROXY configuration"
+  case "$PROXY" in
+    nginx) compose run --rm --no-deps -T nginx test ;;
+    caddy) compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile ;;
+  esac
+}
+proxy_answers() {  # proxy_answers [service]: does that web server (default: the selected one) answer on its published port, and reach MapProxy?
+  local who="${1:-$PROXY}" id port code path tries=45
+  command -v curl >/dev/null || { sleep 8; [ -n "$(proxy_ids "$who")" ]; return; }
+  while [ "$tries" -gt 0 ]; do
+    tries=$((tries - 1)); sleep 2
+    id="$(proxy_ids "$who" | head -n1)"
+    [ -n "$id" ] || continue
+    port="$("$RUNTIME" port "$id" {{ '80/tcp' if tls == 'none' else '443/tcp' }} 2>/dev/null | head -n1 | sed 's/.*://')"
+    [ -n "$port" ] || continue
+    for path in /{% if c.mapproxy %} /mapproxy/demo/{% endif %}; do
+      code="$(curl -sk -m 5 -o /dev/null -w '%{http_code}' --resolve {{ (nginx.host ~ ':') | shq }}"$port:127.0.0.1" {{ (scheme ~ '://' ~ nginx.host ~ ':') | shq }}"$port$path" || true)"
+      case "$code" in 000|502|503|504|"") continue 2 ;; esac
+    done
+    return 0
+  done
+  echo "the web server $who does not answer (last HTTP ${code:-000})" >&2
+  return 1
+}
+start_proxy() {
+  # a changed configuration file does not re-create a container by itself, so an existing one is re-created (after the check)
+  compose up -d --no-deps --force-recreate "$PROXY" && proxy_answers
+}
+nothing_in_front() { [ -z "$(running_other)" ] && [ -z "$(proxy_ids "$PROXY")" ]; }
+check_proxy() { validate_proxy || { echo "ERROR: the $PROXY configuration is not valid; the running web server was not touched" >&2; exit 1; }; }
+hand_over() {      # start the selected web server (its configuration has passed the check)
+  local old was="" p; old="$(running_other)"
+  for p in $(other_proxies); do [ -z "$(proxy_ids "$p")" ] || was="$p"; done
+  if [ -z "$old" ]; then                                            # the same web server again, with the current configuration
+    start_proxy || echo "WARN: $PROXY was re-created but did not pass the check (a certificate may still be pending); see: ./up.sh logs $PROXY" >&2
+    return 0
+  fi
+  echo "== switching the web server to $PROXY"
+  # shellcheck disable=SC2086
+  "$RUNTIME" stop $old >/dev/null
+  if start_proxy; then
+    remove_other
+    echo "$PROXY is now the web server"
+  else
+    compose logs --tail 40 "$PROXY" >&2 || true
+    compose rm -sf "$PROXY" >/dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    if "$RUNTIME" start $old >/dev/null && proxy_answers "$was"; then echo "the previous web server is running again: nothing was switched" >&2
+    else echo "ERROR: the previous web server ($was) could not be brought back; see: $RUNTIME logs <its container>" >&2; fi
+    exit 1
+  fi
+}
+deploy_stack() {   # build and start everything; ports 80/443 change hands only after the new web server's configuration passed its check
+  local others="" s
+  if nothing_in_front; then remove_other; compose up -d --build; return; fi
+  check_proxy
+  for s in $(compose config --services); do [ "$s" = "$PROXY" ] || others="$others $s"; done
+  # shellcheck disable=SC2086
+  [ -z "$others" ] || compose up -d --build $others
+  hand_over
+}
+deploy_proxy() {   # only the web server, when one is already there
+  check_proxy
+  hand_over
+}
+{% else %}
+nothing_in_front() { true; }
+deploy_stack() {   # external web server: gisstack runs none, the services publish their own ports (network.bind)
+  compose up -d --build
+  remove_other
+}
+{% endif %}
+
 case "${1:-up}" in
   up)
-    $COMPOSE --env-file .env up -d --build
+    deploy_stack
     echo
     echo "Started. Check:  $COMPOSE ps"
     echo "Open:  {{ public | shdq }}/"
@@ -38,13 +133,17 @@ case "${1:-up}" in
     shift
     [ "$#" -gt 0 ] || { echo "usage: $0 only <service>..."; exit 2; }
     DEFINED="$($COMPOSE --env-file .env config --services)"
-    LIST=""
+    LIST=""; WEB=0
     for s in "$@"; do
-      case "$s" in qgis_server) s=qgis ;; webmap) s=caddy ;; esac
-      if echo "$DEFINED" | grep -qx "$s"; then LIST="$LIST $s"; else echo "not part of this stack: $s"; fi
+      case "$s" in qgis_server) s=qgis ;; webmap) s="$PROXY" ;; esac
+      if [ -n "$PROXY" ] && [ "$s" = "$PROXY" ] && ! nothing_in_front; then WEB=1       # a web server is already there: hand over safely
+      elif echo "$DEFINED" | grep -qx "$s"; then LIST="$LIST $s"; else echo "not part of this stack: $s"; fi
     done
-    [ -n "$LIST" ] || { echo "nothing to do" >&2; exit 1; }
-    $COMPOSE --env-file .env up -d --build $LIST
+    [ -n "$LIST" ] || [ "$WEB" = 1 ] || { echo "nothing to do" >&2; exit 1; }
+    [ -z "$LIST" ] || $COMPOSE --env-file .env up -d --build $LIST
+{% if proxy %}
+    [ "$WEB" = 0 ] || deploy_proxy
+{% endif %}
     ;;
   clean)
     # ./up.sh clean [--purge] [service ...]   no service = whole stack; --purge also deletes volumes (data)
@@ -59,7 +158,14 @@ case "${1:-up}" in
       LIST=""
       for s in $WANT; do
         [ "$s" = qgis_server ] && s=qgis
-        if [ "$s" = webmap ]; then echo "webmap is served by caddy (bind mount): nothing to remove"; continue; fi
+        if [ "$s" = webmap ]; then echo "webmap is served by the web server (bind mount): nothing to remove"; continue; fi
+        if { [ "$s" = caddy ] || [ "$s" = nginx ]; } && ! echo "$DEFINED" | grep -qx "$s"; then    # a web server that is no longer selected
+          ids="$(proxy_ids "$s" -a)"; [ -z "$ids" ] || "$RUNTIME" rm -f $ids >/dev/null
+          if [ "$PURGE" = 1 ]; then
+            for v in $([ "$s" = caddy ] && echo "caddy_data caddy_config" || echo nginx_state); do "$RUNTIME" volume rm -f "${PROJECT}_$v" || true; done
+          fi
+          echo "$s removed"; continue
+        fi
         if echo "$DEFINED" | grep -qx "$s"; then LIST="$LIST $s"; else echo "not part of this stack: $s"; fi
       done
       if [ -n "$LIST" ]; then
@@ -71,6 +177,7 @@ case "${1:-up}" in
               geoserver) vols="geoserver_data" ;;
               mapproxy)  vols="mapproxy_cache" ;;
               caddy)     vols="caddy_data caddy_config" ;;
+              nginx)     vols="nginx_state" ;;
               *)         vols="" ;;
             esac
             for v in $vols; do "$RUNTIME" volume rm -f "{{ project | shdq }}_$v" || true; done

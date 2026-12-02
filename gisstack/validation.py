@@ -207,7 +207,7 @@ def _cpus(v: Any) -> tuple[Any, str | None]:
     return nv, err
 
 
-LIMITED = ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy")
+LIMITED = ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy", "nginx")
 JVM_OVERHEAD_MB = 256      # metaspace, thread stacks, direct buffers: a JVM needs more than -Xmx
 
 
@@ -218,6 +218,11 @@ def schema(basemaps: list[str]) -> dict[str, Check]:
         **limits,
         "email": lambda v: (v, None) if v == "" else t(254, _EMAIL)(v),
         "network.bind": _bind,
+        "web_server": _enum("", "caddy", "nginx", "external"),
+        "nginx.cert_file": lambda v: (v, None) if v == "" else _path(v),
+        "nginx.key_file": lambda v: (v, None) if v == "" else _path(v),
+        "nginx.tls_secret": lambda v: (v, None) if v == "" else t(253, _K8S_NAME)(v),
+        "nginx.proxy_timeout_s": _int(5, 86400), "nginx.max_body_mb": _int(1, 1048576),
         "security.harden_containers": _bool,
         "postgres.ram_gb": _int(1, 4096), "postgres.max_connections": _int(20, 10000),
         "postgres.remote_access": _bool, "postgres.allowed_cidr": _cidr, "postgres.port": _int(1, 65535),

@@ -1,0 +1,6 @@
+# MapProxy (WMS/WMTS/TMS, demo at /mapproxy/demo/)
+location /mapproxy/ {
+    include proxy.inc;
+    proxy_set_header X-Script-Name /mapproxy;
+    proxy_pass http://gs_mapproxy/;
+}

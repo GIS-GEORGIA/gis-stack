@@ -22,6 +22,7 @@ WORKLOADS = {
     "geoserver": ("geoserver", "deployment/geoserver"),
     "mapproxy": ("mapproxy", "deployment/mapproxy"),
     "caddy": ("caddy", "deployment/caddy"),
+    "nginx": ("nginx", "deployment/nginx"),
     "qgis_server": ("qgis", "deployment/qgis"),
 }
 INTERNAL_PORTS = {"postgis": 5432, "geoserver": 8080, "mapproxy": 8081}

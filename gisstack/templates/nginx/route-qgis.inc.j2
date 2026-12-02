@@ -1,0 +1,14 @@
+# QGIS Server: /qgis/?MAP=<project>&SERVICE=WMS&REQUEST=GetCapabilities
+location /qgis/ {
+{% if target == 'native' %}
+    include /etc/nginx/fastcgi_params;
+    fastcgi_param SCRIPT_NAME /qgis/;
+    fastcgi_param PATH_INFO "";
+    fastcgi_param HTTP_PROXY "";
+    fastcgi_read_timeout {{ nginx.proxy_timeout_s }}s;
+    fastcgi_pass gs_qgis;
+{% else %}
+    include proxy.inc;
+    proxy_pass http://gs_qgis/;
+{% endif %}
+}

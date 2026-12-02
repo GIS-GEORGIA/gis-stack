@@ -177,13 +177,13 @@ def subject_of(labels: Labels) -> str:
 SUPPRESSED = -1.0          # `notified` marker: firing, but held back because its cause is already being reported
 
 
-def cause_of(rule: str, subject: str) -> Optional[tuple[str, str]]:
+def cause_of(rule: str, subject: str, proxy: str = "caddy") -> Optional[tuple[str, str]]:
     """The alert that already explains this one, so one outage produces one page instead of five.  A failing health check of a
-    component is explained by that component's service being down (every ':public' check goes through Caddy); PostgreSQL not
+    component is explained by that component's service being down (every ':public' check goes through the web server, `proxy`); PostgreSQL not
     answering is explained by its service being down."""
     if rule in ("probe_failing", "probe_slow") and ":" in subject:
         comp, _, what = subject.partition(":")
-        return ("service_down", "caddy" if what == "public" else comp)
+        return ("service_down", proxy if what == "public" else comp)
     if rule in ("postgres_down", "postgres_connections", "postgres_long_query", "postgres_locks"):
         return ("service_down", "postgis")
     return None
@@ -197,6 +197,7 @@ def evaluate(store: Store, rules: dict[str, dict[str, Any]], metrics: list[tuple
     prior = {(a["rule"], a["subject"]): a for a in store.alert_state()}
     firing_now = {k for k, a in prior.items() if a["state"] == "firing"}
     out: list[dict[str, Any]] = []
+    proxy = "nginx" if any("nginx" in labels.values() for _, labels, _ in metrics) else "caddy"       # which web server this stack runs
     for rid, rule in rules.items():
         if not rule.get("enabled", True):
             continue
@@ -213,7 +214,7 @@ def evaluate(store: Store, rules: dict[str, dict[str, Any]], metrics: list[tuple
             text = rule["text"].format(value=value, subject=subject)
             note = {"rule": rid, "subject": subject, "level": rule["level"], "value": value, "ts": ts, "message": text, "metric": name,
                     "threshold": rule["threshold"], **context}
-            cause = cause_of(rid, subject)
+            cause = cause_of(rid, subject, proxy)
             explained = cause is not None and cause in firing_now and cause != (rid, subject)
             if cmp(value, rule["threshold"]):
                 streak += 1

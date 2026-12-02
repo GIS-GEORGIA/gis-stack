@@ -41,7 +41,7 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(n.clean_args([], False, True, True), ["--remove-postgres", "--force-postgres"])
         self.assertEqual(co.clean_args(["caddy"], True, False, False), ["clean", "--purge", "caddy"])
         self.assertEqual(n.apply_args("qgis_server"), ["--only", "qgis"])
-        self.assertEqual(co.apply_args("webmap"), ["only", "caddy"])
+        self.assertEqual(co.apply_args("webmap"), ["only", "webmap"])
         for p in (co, k):
             with self.assertRaises(DeployError):                     # PostgreSQL package removal is native-only
                 p.clean_args([], False, True, False)

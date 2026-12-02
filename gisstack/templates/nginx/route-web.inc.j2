@@ -1,0 +1,13 @@
+{% if c.webmap %}
+# web map (static files)
+location / {
+    root {{ up.webroot }};
+    index index.html;
+    try_files $uri $uri/ /index.html;
+}
+{% else %}
+location / {
+    default_type text/plain;
+    return 200 "gisstack is running";
+}
+{% endif %}

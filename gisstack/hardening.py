@@ -9,6 +9,8 @@ docs/SECURITY-REVIEW-2026-11.md for the experiment):
 * qgis     - Apache starts as root, creates and chowns the mod_fcgid socket and switches to www-data: CHOWN, SETGID, SETUID (with only SETGID + SETUID the
              container "runs" but cannot serve a request: `couldn't bind unix domain socket` - found by the real test, not by looking at `docker ps`)
 * caddy    - binds ports 80 / 443: NET_BIND_SERVICE
+* nginx    - binds ports 80 / 443 and starts its workers as the user `nginx`: NET_BIND_SERVICE, CHOWN, SETUID, SETGID; read-only root with a tmpfs /tmp
+             (start.sh keeps the run-time copy of the configuration, the pid file and the temporary files there)
 * geoserver, tomcat, mapproxy - nothing (MapProxy already runs as an unprivileged user)
 
 Read-only root filesystem (Compose / Podman only), where measured to work with real images (`docker run --read-only`, 2026-11-14): caddy (writes only its
@@ -27,6 +29,7 @@ CAPS: dict[str, tuple[str, ...]] = {
     "qgis": ("CHOWN", "SETGID", "SETUID"),
     "mapproxy": (),
     "caddy": ("NET_BIND_SERVICE",),
+    "nginx": ("NET_BIND_SERVICE", "CHOWN", "SETUID", "SETGID"),
     "init": (),                                   # the busybox init container that unpacks the web map
 }
 
@@ -40,7 +43,7 @@ NO_PRIVILEGE_LOCK = frozenset({"postgis"})
 
 # "/tmp" is a path INSIDE the container that gets a tmpfs mount; gis-stack never creates or opens a host temp file here (ruff S108 / bandit B108 are false positives).
 CONTAINER_TMP = "/tmp"  # noqa: S108  # nosec B108
-READ_ONLY_TMPFS: dict[str, tuple[str, ...]] = {"caddy": (), "postgis": (CONTAINER_TMP, "/var/run/postgresql"), "mapproxy": (CONTAINER_TMP,)}
+READ_ONLY_TMPFS: dict[str, tuple[str, ...]] = {"caddy": (), "nginx": (CONTAINER_TMP,), "postgis": (CONTAINER_TMP, "/var/run/postgresql"), "mapproxy": (CONTAINER_TMP,)}
 # gunicorn needs a writable temp dir for its workers and a home for its control socket (`~/.gunicorn`); HOME=/tmp puts the socket in the tmpfs and works with every
 # gunicorn version (`--no-control-socket` exists only in new ones, and the image installs gunicorn unpinned).
 READ_ONLY_ENV: dict[str, dict[str, str]] = {"mapproxy": {"HOME": CONTAINER_TMP}}

@@ -11,6 +11,10 @@
   "only",
   "mapproxy"
  ],
+ "apply_args/compose/nginx": [
+  "only",
+  "nginx"
+ ],
  "apply_args/compose/postgis": [
   "only",
   "postgis"
@@ -25,7 +29,7 @@
  ],
  "apply_args/compose/webmap": [
   "only",
-  "caddy"
+  "webmap"
  ],
  "apply_args/k8s/caddy": [
   "only",
@@ -38,6 +42,10 @@
  "apply_args/k8s/mapproxy": [
   "only",
   "mapproxy"
+ ],
+ "apply_args/k8s/nginx": [
+  "only",
+  "nginx"
  ],
  "apply_args/k8s/postgis": [
   "only",
@@ -53,7 +61,7 @@
  ],
  "apply_args/k8s/webmap": [
   "only",
-  "caddy"
+  "webmap"
  ],
  "apply_args/native/caddy": [
   "--only",
@@ -66,6 +74,10 @@
  "apply_args/native/mapproxy": [
   "--only",
   "mapproxy"
+ ],
+ "apply_args/native/nginx": [
+  "--only",
+  "nginx"
  ],
  "apply_args/native/postgis": [
   "--only",
@@ -146,6 +158,8 @@
  "logs/compose/geoserver/True": "7441fdab75dfd911a51f49dadaf74c0fbc4388577a5cb3ed22baa4217d78eb53",
  "logs/compose/mapproxy/False": "379dd290c6f0f6b960842c7cc924865d872d427d86f3698cc759a32e8430330f",
  "logs/compose/mapproxy/True": "04c427b1ab5fc87cd99b77d98e84387dc8a614e27e8784ba4ee5e3374ee69691",
+ "logs/compose/nginx/False": "0be0ef7b9af8382dee580c7d3911d03683e98d672e14800f2e1520cc8f70f77b",
+ "logs/compose/nginx/True": "4257e04b65fea3d8206153d9b02367d1d5af70cbace95289a3d8558c80cc4090",
  "logs/compose/postgis/False": "51eff2757efff0b57d3d3633c9fbb40824d382e15c91dd4b45af533875aefcec",
  "logs/compose/postgis/True": "b8e22096e715f29d3250c31fd9449533af43582da5bfcdebc302c253a958c798",
  "logs/compose/qgis_server/False": "d6601b4429069983e5a5a4dacb0e0306ca7e67311d007ba50fbe88d665872b87",
@@ -160,6 +174,8 @@
  "logs/k8s/geoserver/True": "af874f67e056220689e2460e0821066774ab28881350e0da6f1fd5db81d1f4ec",
  "logs/k8s/mapproxy/False": "169b4234d17b8e1b7ee23a9253585ec6d8cea0c43b4f19f47f6a490baf362a32",
  "logs/k8s/mapproxy/True": "e2678b68cd5e99e484c939957ca7c9873a1258ffe64607bea3cbe1ac3973259c",
+ "logs/k8s/nginx/False": "37c7478e64b0e0a4c0faea5d7aaddf25d0417a2a4719d8bdd059c6ceef942185",
+ "logs/k8s/nginx/True": "c8e7dd3c0455ffef7f551b033fd46a5b157030453fc994889476afa58389615d",
  "logs/k8s/postgis/False": "7b6556a8ef50f9ddcd37c334d8f2f4f29a842a8f34aada0c36c61b17bdaefb02",
  "logs/k8s/postgis/True": "84419d6cb741febc435dc7114b789324e489aa46682edfa1240f727d4e273f65",
  "logs/k8s/qgis_server/False": "66cb7762d1cabb37d9c9316efaf116ca983c0001b5aa0c889ce77855a38225fe",
@@ -174,6 +190,8 @@
  "logs/native/geoserver/True": "546132168072bdbc459fdea058a28074dcb55cecb843c34af2e875635a6463da",
  "logs/native/mapproxy/False": "3cc7094810a5821adc1d6a24a56b37a2181b588a6f95120bd332dfded6b016c8",
  "logs/native/mapproxy/True": "dba6ea878e73db37f357bdff63177cc269d496199c626fbf113a941f31ec6689",
+ "logs/native/nginx/False": "bea8971beb6d3cac3bc1352e24cc9139a7d9573ff2dd768eb20b90b2d252fd99",
+ "logs/native/nginx/True": "e2e744096e37e8f6020ea0258a588ddf65354944165f6d773998c7600bfa9dbe",
  "logs/native/postgis/False": "8c1410959abbd864db53cc08de7cc77c0064b655e4f4baf4e64b7ff7767f9e86",
  "logs/native/postgis/True": "9e5539613430f22c9cca0cb792b6723cfbf10064079590fb538fb210c8498372",
  "logs/native/qgis_server/False": "0476b858e896dd0048f9a994e27c65a5d7c98b267e943f88a6bc531995f35ab4",
@@ -182,7 +200,7 @@
  "logs/native/tomcat/True": "cf8bbffb3782d5f0f21577039a6647321325f5154460bd997d3a06513bdda0ea",
  "logs/native/webmap/False": "2e6ccccde08f5a9f93a622db528737c1b4c9841dc12d35978d6ec589e812f8f7",
  "logs/native/webmap/True": "0c7ff32099ec51dfafc3e908a6dbb1f357d16018542ce2f92fdfe11bdf965d17",
- "status/compose": "3f7ebf0e328e0c012d09e58889ba13045efdcdc43ad28a8099d62c0c294c0aaa",
+ "status/compose": "a73069c19447f7e80ec9ecce3eb68f2a03a0af88754da6387acdf2af1db10311",
  "status/k8s": "06731254b3a14db8b5469cfed0b740e2dbe4e302f9dd75e3ae2427693234c705",
- "status/native": "5225a5769321d5300f50eb3a89b5d30964dae4594a768f44a8b51563eddef43e"
+ "status/native": "a25bfe70761f17bf39baf6847ebfb38f661491b76735ba23f72fb1884223a316"
 }

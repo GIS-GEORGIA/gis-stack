@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .. import webserver
 from ..core.errors import DeployError
 from . import common
 
@@ -22,14 +23,16 @@ def parse(out: str) -> list[dict[str, Any]]:
         raise DeployError("kubectl: " + out.strip().splitlines()[-1] if out.strip() else "kubectl: empty answer") from None
 
 
-def workload_name(comp: str) -> str:
-    return {"qgis_server": "qgis", "webmap": "caddy"}.get(comp, comp)
+def workload_name(comp: str, cfg: dict[str, Any]) -> str:
+    if comp == "webmap":                                              # the web map is served by the selected web server
+        return webserver.active(cfg.get("components") or {}) or "caddy"
+    return {"qgis_server": "qgis"}.get(comp, comp)
 
 
 def rows(cfg: dict[str, Any], ids: list[str], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for comp in ids:
-        name = workload_name(comp)
+        name = workload_name(comp, cfg)
         r = common.row(cfg, comp)
         r["unit"] = ("statefulset/" if name == "postgis" else "deployment/") + name
         workload = next((i for i in items if i["kind"] in ("Deployment", "StatefulSet") and i["metadata"]["name"] == name), None)
@@ -84,7 +87,7 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
     ns = cfg["k8s"]["namespace"]
     done: set[str] = set()
     for comp in order:
-        n = workload_name(comp)
+        n = workload_name(comp, cfg)
         if n in done:
             continue
         done.add(n)
@@ -102,7 +105,7 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
 
 def logs_script(cfg: dict[str, Any], comp: str, n: int, follow: bool) -> str:
     f = " -f" if follow else ""
-    return f"kubectl -n {cfg['k8s']['namespace']} logs --tail {n}{f} {_kind(workload_name(comp))}/{workload_name(comp)}\n"
+    return f"kubectl -n {cfg['k8s']['namespace']} logs --tail {n}{f} {_kind(workload_name(comp, cfg))}/{workload_name(comp, cfg)}\n"
 
 
 def clean_args(short: list[str], purge: bool, remove_postgres: bool, force_postgres: bool) -> list[str]:
@@ -112,4 +115,4 @@ def clean_args(short: list[str], purge: bool, remove_postgres: bool, force_postg
 
 
 def apply_args(component: str) -> list[str]:
-    return ["only", {"qgis_server": "qgis", "webmap": "caddy"}.get(component, component)]
+    return ["only", {"qgis_server": "qgis"}.get(component, component)]       # apply.sh maps `webmap` to the selected web server

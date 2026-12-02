@@ -126,14 +126,14 @@ class RouteTableTests(unittest.TestCase):
                       "/dashboard/summary", "/geoserver/inventory", "/geoserver/health", "/geoserver/validate", "/geoserver/capabilities", "/geoserver/layers/detail",
                       "/geoserver/preview", "/postgis/inventory", "/postgis/health", "/mapproxy/config", "/mapproxy/validate", "/mapproxy/health", "/mapproxy/cache", "/mapproxy/tile",
                       "/mapproxy/config/backups", "/servers/{id}/probe", "/servers/compare",
-                      "/stack-backups/list", "/stack-backups/inspect", "/stack-backups/verify", "/session/logout"}
+                      "/stack-backups/list", "/stack-backups/inspect", "/stack-backups/verify", "/session/logout", "/webserver/plan"}
         for r in registry.routes:
             if r.method in ("POST", "PUT", "DELETE") and r.scope == "read":
                 self.assertIn(r.path, read_posts, f"{r.method} {r.path} changes things but only needs the read scope")
 
     def test_dangerous_operations_need_admin(self):
         need_admin = {"/deployments", "/cleanups", "/components/{id}/apply", "/existing/execute", "/backups/restore", "/backups/prune", "/credentials/rotate", "/updates/apply",
-                      "/settings", "/projects/{name}", "/bundle"}
+                      "/settings", "/projects/{name}", "/bundle", "/webserver/switch"}
         by = {(r.path): r.scope for r in registry.routes if r.method in ("POST", "PUT")}
         for p in need_admin:
             self.assertEqual(by[p], "admin", p)

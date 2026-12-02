@@ -7,6 +7,7 @@ import * as state from "./state.js";
 import * as router from "./router.js";
 import overview from "./views/overview.js";
 import infra from "./views/infra.js";
+import webserver from "./views/webserver.js";
 import service from "./views/service.js";
 import monitoring from "./views/monitoring.js";
 import backups from "./views/backups.js";
@@ -24,6 +25,7 @@ import rules from "./views/rules.js";
 const NAV = [
   { route: "overview", ico: "▦", label: "მთავარი" },
   { route: "infra", ico: "☰", label: "ინფრასტრუქტურა" },
+  { route: "webserver", ico: "⇄", label: "web სერვერი" },
   { route: "service/postgis", ico: "▤", label: "PostgreSQL / PostGIS", comp: "postgis" },
   { route: "postgis", ico: "◆", label: "PostGIS-ის მენეჯერი", comp: "postgis", feature: "postgis_manager" },
   { route: "service/geoserver", ico: "◍", label: "GeoServer", comp: "geoserver" },
@@ -166,7 +168,7 @@ async function boot() {
   observe();
   applySettings();
   initAutoRefresh();
-  for (const [name, view] of Object.entries({ overview, infra, service, monitoring, backups, deployments, logs, settings, geoserver, postgis, mapproxy, servers, security, rules })) router.register(name, view);
+  for (const [name, view] of Object.entries({ overview, infra, webserver, service, monitoring, backups, deployments, logs, settings, geoserver, postgis, mapproxy, servers, security, rules })) router.register(name, view);
   try { await state.loadConfig(); } catch (e) { toast(e.message, "bad"); }
   state.onConn(updateChip);
   updateChip();

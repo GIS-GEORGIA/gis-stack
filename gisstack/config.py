@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 from typing import Any, Callable
 
-from . import catalog, fsutil, secretsrc, validation
+from . import catalog, fsutil, secretsrc, validation, webserver
 from .core import paths
 from .core.errors import ConfigError
 
@@ -21,7 +21,7 @@ def _secrets_path(project: str) -> Path:
     return paths.secrets_file(project)
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # from_version -> function(raw config) -> raw config of the next version.  Add an entry whenever a key is renamed, moved or
 # changes meaning; old files keep working and new files are refused by older programs instead of being misread.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -32,6 +32,10 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     # Only a file that says `schema_version: 1` was written by gisstack (saved project, GUI): a file without schema_version is a hand-written minimal
     # configuration and gets the new, safe default.
     1: lambda raw: {**raw, "network": {"bind": "0.0.0.0"}} if raw.get("_schema_origin") == 1 and "network" not in raw else raw,  # noqa: S104 - old behaviour, explicit  # nosec B104 - a string compared / written, nothing is bound here
+    # v2 -> v3: `web_server` (caddy | nginx | external) and the component `nginx` were added.  The layout of an older file is unchanged: without
+    # `web_server` the component ticks decide (`webserver.requested`).  The version is raised so that an older program refuses a newer file instead
+    # of silently deploying it without the proxy the file asks for.
+    2: lambda raw: raw,
 }
 
 
@@ -79,9 +83,13 @@ def default_config() -> dict[str, Any]:
         "runtime": "docker",  # docker | podman
         "components": {c["id"]: c["default"] for c in catalog.COMPONENTS},
         "tls": "internal",
+        "web_server": "",   # caddy | nginx | external; empty = decided by the component ticks (Caddy unless switched off)
+        # Nginx only. cert_file / key_file: your own certificate on the server (used instead of the internal / Let's Encrypt one);
+        # tls_secret: the name of an existing kubernetes.io/tls Secret (Kubernetes)
+        "nginx": {"cert_file": "", "key_file": "", "tls_secret": "", "proxy_timeout_s": 300, "max_body_mb": 1024},
         "security": {"harden_containers": True},   # drop all capabilities / no privilege gain for the generated containers (gisstack/hardening.py); false = off
         # Optional CPU / memory limits per container (0 = no limit; they depend on the machine, so nothing is limited by default). Compose / Podman: mem_limit + cpus; Kubernetes: resources.limits
-        "limits": {svc: {"memory_mb": 0, "cpus": 0} for svc in ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy")},
+        "limits": {svc: {"memory_mb": 0, "cpus": 0} for svc in ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy", "nginx")},
         "network": {"bind": "127.0.0.1"},   # host address of the ports published when Caddy is off (GeoServer, MapProxy, QGIS, Tomcat); 0.0.0.0 = every interface
         "postgres": {
             "version": "17",
@@ -155,6 +163,24 @@ def merge(base: dict, over: dict) -> dict:
 _merge = merge          # compatibility alias
 
 
+def _nginx_errors(cfg: dict[str, Any]) -> list[str]:
+    """Rules that only matter when Nginx is the selected web server."""
+    if cfg["web_server"] != "nginx":
+        return []
+    ng, out = cfg["nginx"], []
+    cert, key = ng["cert_file"], ng["key_file"]
+    if bool(cert) != bool(key):
+        out.append("nginx.cert_file და nginx.key_file ერთად უნდა იყოს მითითებული")
+    if cfg["tls"] == "auto":
+        if cfg.get("deploy_target") == "compose" and not cert:
+            out.append("nginx + tls=auto: Let's Encrypt მხოლოდ native სამიზნეზეა; Compose-ზე მიუთითე nginx.cert_file / key_file, ან აირჩიე Caddy")
+        if cfg.get("deploy_target") == "k8s" and not ng["tls_secret"]:
+            out.append("nginx + tls=auto: Kubernetes-ზე მიუთითე nginx.tls_secret (მაგ. cert-manager-ის Secret), ან აირჩიე Caddy")
+        if cfg.get("deploy_target") == "native" and not cert and not cfg["email"]:
+            out.append("nginx + tls=auto: Let's Encrypt-ს email სჭირდება")
+    return out
+
+
 def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
             persist_secrets: bool = False) -> dict[str, Any]:
     """Merge user input over defaults, validate, apply dependencies, fill secrets.
@@ -165,6 +191,7 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
     if user_cfg is not None and not isinstance(user_cfg, dict):
         raise ConfigError("config: must be an object")
     user_cfg, migration_notes = migrate(user_cfg or {})
+    ws_mode, ws_errors, ws_warnings = webserver.requested(user_cfg)
     cfg = merge(template, user_cfg)
     shape = validation.check_shape(cfg, template)
     if shape:                                 # a malformed file must produce a clear error, never a traceback
@@ -178,7 +205,7 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
                 raise ConfigError(str(e)) from e
             if provided:
                 cfg[sec][key] = provided
-    errors: list[str] = []
+    errors: list[str] = list(ws_errors)
     v_errors, v_warnings = validation.validate(cfg, template, [b["id"] for b in catalog.BASEMAPS])
     errors.extend(dict.fromkeys(v_errors))
 
@@ -216,6 +243,9 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
     comps = cfg["components"]
     for cid in catalog.component_ids():
         comps[cid] = bool(comps.get(cid, False))
+    cfg["web_server"] = ws_mode
+    webserver.apply(comps, ws_mode)
+    errors.extend(_nginx_errors(cfg))
 
     gs_channel = str(cfg["geoserver"]["channel"])
     if gs_channel not in catalog.GEOSERVER_CHANNELS:
@@ -249,9 +279,9 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
         if val and not _SECRET_RE.match(str(val)):
             errors.append(f"{label}: 8-64 სიმბოლო, მხოლოდ A-Z a-z 0-9 _ . -")
 
-    meta_warnings: list[str] = list(v_warnings) + migration_notes
-    if not comps["caddy"] and any(comps[c] for c in ("geoserver", "mapproxy", "webmap", "qgis_server")):
-        meta_warnings.append("Caddy გამორთულია: სერვისები პირდაპირ პორტებზე იქნება ხელმისაწვდომი")
+    meta_warnings: list[str] = list(v_warnings) + migration_notes + ws_warnings
+    if ws_mode == "external" and any(comps[c] for c in ("geoserver", "mapproxy", "webmap", "qgis_server")):
+        meta_warnings.append("web სერვერი გამორთულია (external): სერვისები პირდაპირ პორტებზე იქნება ხელმისაწვდომი")
         if cfg["network"]["bind"] in ("0.0.0.0", "::"):  # noqa: S104 - a warning about it  # nosec B104 - a string compared / written, nothing is bound here
             meta_warnings.append("network.bind = 0.0.0.0: სერვისები ყველა ქსელის ინტერფეისზეა გამოქვეყნებული (Docker გვერდს უვლის firewall-ს). "
                                  "ადგილობრივი წვდომისთვის დააყენე network.bind = 127.0.0.1")

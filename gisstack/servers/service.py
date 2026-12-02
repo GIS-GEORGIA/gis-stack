@@ -14,8 +14,9 @@ MAX_COMPARE = 6
 _KEY_RE = re.compile(r"^(os|kernel|arch|ver\.[a-z]+|svc\.[a-z_.@-]+|sha\.[a-z_.]+)$")
 
 # files whose content should be identical on servers that are meant to be twins; a hash never reveals the content
-HASHED = {"mapproxy.yaml": "/etc/gisstack/mapproxy/mapproxy.yaml", "seed.yaml": "/etc/gisstack/mapproxy/seed.yaml", "caddyfile": "/etc/caddy/Caddyfile"}
-UNITS = ("gisstack-tomcat.service", "gisstack-mapproxy.service", "caddy.service", "gisstack-qgis.service")
+HASHED = {"mapproxy.yaml": "/etc/gisstack/mapproxy/mapproxy.yaml", "seed.yaml": "/etc/gisstack/mapproxy/seed.yaml", "caddyfile": "/etc/caddy/Caddyfile",
+          "nginx_site": "/etc/gisstack/nginx/site.inc"}
+UNITS = ("gisstack-tomcat.service", "gisstack-mapproxy.service", "caddy.service", "gisstack-nginx.service", "gisstack-qgis.service")
 
 PROBE = r"""
 . /etc/os-release 2>/dev/null
@@ -30,6 +31,7 @@ echo "disk_free_kb=$(df -Pk / 2>/dev/null | awk 'NR==2{print $4}')"
 FACTS = PROBE + r"""
 echo "ver.postgres=$(psql --version 2>/dev/null | head -1)"
 echo "ver.caddy=$(caddy version 2>/dev/null | head -1 | cut -d' ' -f1)"
+echo "ver.nginx=$(nginx -v 2>&1 | sed -n 's|^nginx version: ||p')"
 echo "ver.mapproxy=$(/opt/gisstack/mapproxy-venv/bin/python -c 'import mapproxy;print(mapproxy.__version__)' 2>/dev/null)"
 echo "ver.geoserver=$(ls /opt/tomcat/webapps/geoserver/WEB-INF/lib/gs-main-*.jar 2>/dev/null | head -1 | sed 's/.*gs-main-//;s/\.jar$//')"
 for u in __UNITS__; do echo "svc.$u=$(systemctl is-active "$u" 2>/dev/null || true)"; done

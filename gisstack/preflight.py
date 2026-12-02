@@ -24,6 +24,7 @@ HOSTS_NATIVE = {
     "geoserver": ["downloads.sourceforge.net"],
     "mapproxy": ["pypi.org", "files.pythonhosted.org"],
     "caddy": ["github.com"],
+    "nginx": [],
 }
 HOSTS_CONTAINERS = ["docker.osgeo.org", "registry-1.docker.io"]
 _DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$")

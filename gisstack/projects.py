@@ -21,7 +21,8 @@ SECTIONS: dict[str, list[str]] = {
     "geoserver": ["geoserver"],
     "qgis_server": ["qgis"],
     "mapproxy": ["mapproxy"],
-    "caddy": ["domain", "email", "tls"],
+    "caddy": ["web_server", "domain", "email", "tls"],
+    "nginx": ["web_server", "domain", "email", "tls", "nginx"],
     "webmap": ["webmap"],
 }
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")

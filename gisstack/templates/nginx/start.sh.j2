@@ -1,0 +1,32 @@
+#!/bin/sh
+# gisstack {{ version }}: entry point of the Nginx container.   usage: start.sh [run|test]
+# The mounted configuration is read-only, so it is copied to /tmp where the values only known at run time are filled in, then checked with `nginx -t`.
+set -eu
+SRC=/etc/nginx/gisstack
+RUN=/tmp/gisstack-nginx
+mkdir -p "$RUN"
+cp "$SRC"/*.conf "$SRC"/*.inc "$RUN"/
+port="${HTTPS_PORT:-443}"
+case "$port" in ''|*[!0-9]*) echo "HTTPS_PORT must be a number" >&2; exit 1 ;; esac
+sed -i "s/@HTTPS_PORT@/$port/g" "$RUN/site.inc"
+[ -e /proc/net/if_inet6 ] || sed -i '/#ipv6$/d' "$RUN/site.inc"
+{% if nginx.resolve %}
+servers="$(awk '$1 == "nameserver" { if ($2 ~ /:/) printf "[%s] ", $2; else printf "%s ", $2 }' /etc/resolv.conf)"
+[ -n "$servers" ] || { echo "no nameserver in /etc/resolv.conf" >&2; exit 1; }
+printf 'resolver %svalid=10s;\n' "$servers" > "$RUN/resolver.inc"
+{% endif %}
+{% if tls != 'none' %}
+{% if nginx.cert_mode == 'selfsigned' %}
+sh "$SRC/selfsigned.sh" /var/lib/gisstack-nginx/tls {{ nginx.host | shq }}
+{% elif nginx.cert_mode == 'provided' %}
+[ -r {{ nginx.cert | shq }} ] && [ -r {{ nginx.key | shq }} ] || { echo "certificate or key not readable: {{ nginx.cert | shdq }} / {{ nginx.key | shdq }}" >&2; exit 1; }
+{% else %}
+echo "tls = auto: this target needs your own certificate for Nginx (nginx.cert_file / key_file, or nginx.tls_secret on Kubernetes), or use Caddy" >&2
+exit 1
+{% endif %}
+{% endif %}
+case "${1:-run}" in
+  test) exec nginx -t -c "$RUN/nginx.conf" ;;
+  run)  nginx -t -q -c "$RUN/nginx.conf"; exec nginx -c "$RUN/nginx.conf" -g 'daemon off;' ;;
+  *) echo "usage: start.sh [run|test]" >&2; exit 2 ;;
+esac

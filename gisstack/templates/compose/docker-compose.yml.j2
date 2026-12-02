@@ -84,7 +84,7 @@ services:
 {% endif %}
     volumes:
       - geoserver_data:/opt/geoserver_data
-{% if not c.caddy %}
+{% if not proxy %}
     ports:
       - "{{ bind }}:8080:8080"
 {% endif %}
@@ -100,9 +100,9 @@ services:
       CATALINA_OPTS: "-Xms256m -Xmx{{ tomcat.heap_mb }}m -Djava.awt.headless=true"
     volumes:
       - ./tomcat/webapps:/usr/local/tomcat/webapps{{ Z and (':' ~ Z[1:]) }}
-{% if not c.caddy %}
+{% if not proxy %}
     ports:
-      - "{{ bind }}:8081:8080"
+      - "{{ bind }}:{{ 8082 if c.mapproxy else 8081 }}:8080"     # MapProxy owns 8081
 {% endif %}
 {% endif %}
 {% if c.qgis_server %}
@@ -117,7 +117,7 @@ services:
       QGIS_SERVER_PARALLEL_RENDERING: "true"
     volumes:
       - ./qgis/projects:/etc/qgisserver:ro{{ Z }}
-{% if not c.caddy %}
+{% if not proxy %}
     ports:
       - "{{ bind }}:8380:80"
 {% endif %}
@@ -134,7 +134,7 @@ services:
     volumes:
       - ./mapproxy:/etc/mapproxy:ro{{ Z }}
       - mapproxy_cache:/var/lib/mapproxy
-{% if not c.caddy %}
+{% if not proxy %}
     ports:
       - "{{ bind }}:8081:8081"
 {% endif %}
@@ -161,7 +161,33 @@ services:
       - caddy_config:/config
 {% endif %}
 
-{% if c.postgis or c.geoserver or c.mapproxy or c.caddy %}
+{% if c.nginx %}
+
+  nginx:
+    image: {{ reg }}nginx:stable
+    restart: unless-stopped
+{{ hard.nginx }}
+{{ lim.nginx }}
+    entrypoint: ["/bin/sh", "/etc/nginx/gisstack/start.sh"]
+    command: ["run"]
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    volumes:
+      - ./nginx:/etc/nginx/gisstack:ro{{ Z }}
+{% if c.webmap %}
+      - ./webmap:/srv/webmap:ro{{ Z }}
+{% endif %}
+{% if tls != 'none' and nginx.cert_mode == 'provided' %}
+      - {{ (nginx.cert_file ~ ':/etc/nginx/certs/fullchain.pem:ro') | yq }}
+      - {{ (nginx.key_file ~ ':/etc/nginx/certs/privkey.pem:ro') | yq }}
+{% endif %}
+      - nginx_state:/var/lib/gisstack-nginx
+{% endif %}
+
+{% if c.postgis or c.geoserver or c.mapproxy or proxy %}
 volumes:
 {% if c.postgis %}
   pgdata:
@@ -175,5 +201,8 @@ volumes:
 {% if c.caddy %}
   caddy_data:
   caddy_config:
+{% endif %}
+{% if c.nginx %}
+  nginx_state:
 {% endif %}
 {% endif %}

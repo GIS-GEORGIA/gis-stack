@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any, Callable
 
+from .. import webserver
 from . import common
 from .common import MAPPROXY_PORT, QGIS_PORT, normalize_addr
 
@@ -18,10 +19,14 @@ esac
 '''
 
 
+def _proxy_name(cfg: dict[str, Any]) -> str:
+    return "Nginx" if webserver.active(cfg.get("components") or {}) == "nginx" else "Caddy"
+
+
 def units(cfg: dict[str, Any]) -> dict[str, list[str]]:
     return {"postgis": ["$PGU"], "tomcat": ["gisstack-tomcat.service"], "geoserver": ["gisstack-tomcat.service"],
             "qgis_server": ["gisstack-qgis.socket", "gisstack-qgis.service"],
-            "mapproxy": ["gisstack-mapproxy.service"], "caddy": ["caddy.service"], "webmap": []}
+            "mapproxy": ["gisstack-mapproxy.service"], "caddy": ["caddy.service"], "nginx": ["gisstack-nginx.service"], "webmap": []}
 
 
 def status_script(cfg: dict[str, Any], checks: list[dict[str, Any]]) -> str:
@@ -31,6 +36,7 @@ def status_script(cfg: dict[str, Any], checks: list[dict[str, Any]]) -> str:
         'ActiveEnterTimestamp,NRestarts,Listen "$2" 2>&1; }',
         'show postgis "$PGU"', "show tomcat gisstack-tomcat.service", "show qgis_server gisstack-qgis.service",
         "show qgis_socket gisstack-qgis.socket", "show mapproxy gisstack-mapproxy.service", "show caddy caddy.service",
+        "show nginx gisstack-nginx.service",
     ])
     return (head + shows + '\necho "@@ss"; ss -Hltn 2>&1\n'
             'echo "@@file webmap $([ -f /var/www/gisstack/webmap/index.html ] && echo present || echo absent)"\n'
@@ -96,15 +102,15 @@ def _listening(ss: list[str], ports: list[int]) -> list[str]:
 def rows(cfg: dict[str, Any], ids: list[str], parsed: dict[str, Any], checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ports = {"postgis": [int(cfg["postgres"]["port"])], "tomcat": [int(cfg["tomcat"]["port"])],
              "geoserver": [int(cfg["tomcat"]["port"])], "qgis_server": [QGIS_PORT],
-             "mapproxy": [MAPPROXY_PORT], "caddy": [80, 443], "webmap": []}
+             "mapproxy": [MAPPROXY_PORT], "caddy": [80, 443], "nginx": [80, 443], "webmap": []}
     unit_key = {"postgis": "postgis", "tomcat": "tomcat", "geoserver": "tomcat", "qgis_server": "qgis_server",
-                "mapproxy": "mapproxy", "caddy": "caddy"}
+                "mapproxy": "mapproxy", "caddy": "caddy", "nginx": "nginx"}
     rows = []
     for comp in ids:
         r = common.row(cfg, comp)
         if comp == "webmap":
             r["state"] = "running" if parsed["files"].get("webmap") == "present" else "missing"
-            r["detail"] = "static files served by Caddy" if r["state"] == "running" else "files not installed"
+            r["detail"] = f"static files served by {_proxy_name(cfg)}" if r["state"] == "running" else "files not installed"
             r["unit"] = "/var/www/gisstack/webmap"
             r["listen"] = _listening(parsed["ss"], [80, 443])
         else:
@@ -138,7 +144,7 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
     seen: list[str] = []
     for comp in order:
         if comp == "webmap":
-            lines.append('echo "webmap: static files served by Caddy - nothing to ' + action + '"')
+            lines.append(f'echo "webmap: static files served by {_proxy_name(cfg)} - nothing to {action}"')
             continue
         us = unit_map[comp]
         if comp == "postgis" and action in ("enable", "disable"):
@@ -158,9 +164,9 @@ def control_script(cfg: dict[str, Any], action: str, order: list[str]) -> str:
 def logs_script(cfg: dict[str, Any], comp: str, n: int, follow: bool) -> str:
     f = " -f" if follow else ""
     if comp == "webmap":
-        comp = "caddy"
+        comp = webserver.active(cfg.get("components") or {}) or "caddy"
     unit = {"postgis": "$PGU", "tomcat": "gisstack-tomcat", "geoserver": "gisstack-tomcat",
-            "qgis_server": "gisstack-qgis", "mapproxy": "gisstack-mapproxy", "caddy": "caddy"}[comp]
+            "qgis_server": "gisstack-qgis", "mapproxy": "gisstack-mapproxy", "caddy": "caddy", "nginx": "gisstack-nginx"}[comp]
     s = _PG_HEAD.replace("@V@", str(cfg["postgres"]["version"]))
     extra = ""
     if comp == "postgis":

@@ -325,6 +325,15 @@ Rootless Podman-ს დემონი არ აქვს: კონტეი�
 - `gisstack preflight` ორივე შემთხვევაზე გაფრთხილებას გაჩვენებს (ბლოკი არ არის). ეს ბრძანებები სისტემას **შენ** ცვლი — gis-stack მათ თავისით არ ასრულებს.
 - თუ `podman compose` Docker Compose პროვაიდერს იყენებს, საჭიროა Podman-ის სოკეტი (`systemctl --user enable --now podman.socket`) ან `PODMAN_COMPOSE_PROVIDER=podman-compose`; gis-stack პროვაიდერს თავისით არ ცვლის და გასაგებ შეცდომას აჩვენებს.
 
+### Web სერვერი (Caddy / Nginx / external)
+
+```bash
+gisstack web-server status -c stack.json
+gisstack web-server select nginx -c stack.json --apply
+```
+
+არჩევანი, HTTPS, გადართვა და პორტების პრობლემები: [WEB-SERVERS.md](WEB-SERVERS.md).
+
 ## 10. განახლება
 
 როცა ახალი ვერსია გამოდის GitHub-ზე, პროგრამა არ გაწუხებს თავისით; განახლებას **შენ** ამოწმებ:

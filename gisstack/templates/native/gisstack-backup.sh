@@ -28,7 +28,7 @@ SYSTEMCTL="${GS_SYSTEMCTL:-systemctl}"
 CACHE_DIR="${GS_CACHE_DIR:-/var/lib/gisstack/mapproxy/cache_data}"
 WEBMAP_DIR="${GS_WEBMAP_DIR:-/var/www/gisstack/webmap}"
 # files that make up "the configuration" (existing ones are archived)
-CONFIG_PATHS="${GS_CONFIG_PATHS:-/etc/gisstack /etc/caddy/Caddyfile /etc/caddy/caddy.d /opt/tomcat/conf/server.xml /opt/tomcat/bin/setenv.sh /etc/systemd/system/gisstack-tomcat.service /etc/systemd/system/gisstack-mapproxy.service /etc/systemd/system/gisstack-qgis.service /etc/systemd/system/gisstack-qgis.socket /etc/systemd/system/caddy.service}"
+CONFIG_PATHS="${GS_CONFIG_PATHS:-/etc/gisstack /etc/caddy/Caddyfile /etc/caddy/caddy.d /opt/tomcat/conf/server.xml /opt/tomcat/bin/setenv.sh /etc/systemd/system/gisstack-tomcat.service /etc/systemd/system/gisstack-mapproxy.service /etc/systemd/system/gisstack-qgis.service /etc/systemd/system/gisstack-qgis.socket /etc/systemd/system/caddy.service /etc/systemd/system/gisstack-nginx.service}"
 # a restore may only write below these prefixes (regex on archive member names, no leading slash)
 RESTORE_ALLOW="${GS_RESTORE_ALLOW:-^(etc|opt/tomcat|opt/apache-tomcat[0-9.]*-?[0-9.]*|var/www/gisstack|var/lib/gisstack|srv|var/lib/qgis|home)/}"
 HEALTH_WAIT="${GS_HEALTH_WAIT:-180}"

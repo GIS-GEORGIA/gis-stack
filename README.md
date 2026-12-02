@@ -96,6 +96,10 @@ gisstack logs    -c stack.json caddy -n 200 -f         # ლოგი (-f: ც�
 PostgreSQL-ის სერვერსაც მხოლოდ `--purge --remove-postgres` შლის (და უარს ამბობს, თუ იქ სხვა ბაზებიც არის).
 Kubernetes-ზე მთელი სტეკის გასუფთავება შლის namespace-ს, ანუ ყველა volume-საც.
 
+## Web სერვერი
+
+`web_server`: **Caddy** (ნაგულისხმევი), **Nginx** ან **external** (შენი proxy). გადართვა: `gisstack web-server select nginx -c stack.json --apply`. დეტალები: [docs/WEB-SERVERS.md](docs/WEB-SERVERS.md).
+
 ## რას აგენერირებს (`bundle/`)
 
 ```

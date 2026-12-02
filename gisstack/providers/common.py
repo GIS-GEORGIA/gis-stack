@@ -5,11 +5,11 @@ import re
 import shlex
 from typing import Any
 
-from .. import catalog, generate
+from .. import catalog, generate, webserver
 from ..core.errors import DeployError
 
 ACTIONS = ("start", "stop", "restart", "enable", "disable")
-ORDER = ["postgis", "tomcat", "geoserver", "qgis_server", "mapproxy", "caddy", "webmap"]   # start order
+ORDER = ["postgis", "tomcat", "geoserver", "qgis_server", "mapproxy", "caddy", "nginx", "webmap"]   # start order
 QGIS_PORT, MAPPROXY_PORT = 9993, 8081
 TARGETS = ("native", "compose", "k8s")
 NAMES = {c["id"]: c["ka"] for c in catalog.COMPONENTS}
@@ -25,6 +25,8 @@ def resolve_target(cfg: dict[str, Any], target: str | None) -> str:
 def components(cfg: dict[str, Any], target: str, wanted: list[str] | None) -> list[str]:
     on = generate.effective_components(cfg, target)
     ids = [c for c in ORDER if on.get(c)]
+    if target != "native" and not webserver.active(on):
+        ids = [c for c in ids if c != "webmap"]          # containers: the web map is served by our web server; in external mode nothing of ours serves it
     if wanted is None:
         return ids
     out = []
@@ -37,7 +39,7 @@ def components(cfg: dict[str, Any], target: str, wanted: list[str] | None) -> li
 
 
 def public(cfg: dict[str, Any]) -> tuple[str, str, int]:
-    """(base url, domain, port) of the Caddy entry point as seen from the server itself."""
+    """(base url, domain, port) of the web server entry point as seen from the server itself."""
     scheme = "http" if cfg["tls"] == "none" else "https"
     return f"{scheme}://{cfg['domain']}", cfg["domain"].split(":")[0], 80 if scheme == "http" else 443
 
@@ -50,7 +52,7 @@ PG_READY_FN = ("pg_ready() { b=\"$(command -v pg_isready || ls /usr/lib/postgres
                "elif (exec 3<>/dev/tcp/127.0.0.1/$1) 2>/dev/null; then echo open; else echo closed; fi; }")
 
 PUBLIC_PATH = {"geoserver": "/geoserver/web/", "mapproxy": "/mapproxy/demo/",
-                "qgis_server": "/qgis/?SERVICE=WMS&REQUEST=GetCapabilities", "caddy": "/", "webmap": "/"}
+                "qgis_server": "/qgis/?SERVICE=WMS&REQUEST=GetCapabilities", "caddy": "/", "nginx": "/", "webmap": "/"}
 
 
 # A real answer from QGIS Server without a project is HTTP 500 carrying an OGC exception document ("ServerException ... Project file error").  A status code
@@ -60,7 +62,7 @@ BODY_MARKER = {"qgis_server": "Exception"}
 
 
 def urls(cfg: dict[str, Any], comp: str) -> list[str]:
-    if comp not in PUBLIC_PATH or not cfg["components"].get("caddy"):
+    if comp not in PUBLIC_PATH or not webserver.active(cfg["components"]):
         return []
     base = public(cfg)[0]
     return [base + (PUBLIC_PATH[comp] if comp != "qgis_server" else "/qgis/")]
@@ -70,7 +72,7 @@ def checks(cfg: dict[str, Any], target: str, ids: list[str]) -> list[dict[str, A
     """What to probe from the server itself.  kind: http (needs 2xx/3xx), alive (any real answer), tcp, pgready (pg_isready)."""
     out: list[dict[str, Any]] = []
     base, domain, port = public(cfg)
-    edge = bool(generate.effective_components(cfg, target).get("caddy"))
+    edge = webserver.active(generate.effective_components(cfg, target)) is not None
     if target == "native":
         tp = int(cfg["tomcat"]["port"])
         if "postgis" in ids:
@@ -113,14 +115,14 @@ def check_ok(kind: str, code: str) -> bool:
     return 200 <= n < 400
 
 
-def public_port_prelude(runtime: str, project_filter: str, tls: bool) -> str:
-    """Shell lines that set GS_PUBLIC_PORT to the host port the running Caddy container really publishes (443/tcp, or 80/tcp without TLS); standard port when
+def public_port_prelude(runtime: str, project_filter: str, tls: bool, proxy: str = "caddy") -> str:
+    """Shell lines that set GS_PUBLIC_PORT to the host port the running web server container (Caddy or Nginx) really publishes (443/tcp, or 80/tcp without TLS); standard port when
     it cannot be read.  `project_filter` is the `--filter label=com.docker.compose.project=...` argument."""
     inner = "443/tcp" if tls else "80/tcp"
     std = 443 if tls else 80
-    return (f'GS_CADDY="$({runtime} ps -q {project_filter} --filter label=com.docker.compose.service=caddy 2>/dev/null | head -n1)"\n'
+    return (f'GS_PROXY="$({runtime} ps -q {project_filter} --filter label=com.docker.compose.service={proxy} 2>/dev/null | head -n1)"\n'
             f'GS_PUBLIC_PORT=""\n'
-            f'[ -z "$GS_CADDY" ] || GS_PUBLIC_PORT="$({runtime} port "$GS_CADDY" {inner} 2>/dev/null | head -n1 | sed \'s/.*://\')"\n'
+            f'[ -z "$GS_PROXY" ] || GS_PUBLIC_PORT="$({runtime} port "$GS_PROXY" {inner} 2>/dev/null | head -n1 | sed \'s/.*://\')"\n'
             f'case "$GS_PUBLIC_PORT" in ""|*[!0-9]*) GS_PUBLIC_PORT={std} ;; esac\n')
 
 

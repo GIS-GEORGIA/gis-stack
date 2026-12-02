@@ -255,6 +255,10 @@ def analyse(raw: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     c["version"] = cd.get("version", "")
     c["listen"] = [f"{l['addr']} ({l['proc']})" for l in listeners if l["proc"] == "caddy"]
 
+    # our own Nginx runs as gisstack-nginx.service; a distribution `nginx.service` that is active as well makes port 80/443 ambiguous
+    own_nginx = (raw["units"].get("gisstack-nginx.service") or {}).get("active") == "active" \
+        and (raw["units"].get("nginx.service") or {}).get("active") != "active"
+
     # --- other web servers (only relevant as port conflicts)
     webs = []
     for w in WEB_SERVERS:
@@ -264,8 +268,19 @@ def analyse(raw: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
             names = {"nginx": {"nginx"}, "apache2": {"apache2"}, "httpd": {"httpd"}}[w]
             webs.append({"name": w, "packages": pk, "services": svc,
                          "listen": sorted({l["addr"] for l in listeners if l["proc"] in names})})
-    return {"components": comps, "web_servers": webs, "os": raw["os"], "family": raw["family"], "root": raw["root"],
+    return {"components": comps, "web_servers": webs, "own_nginx": own_nginx, "os": raw["os"], "family": raw["family"], "root": raw["root"],
             "listeners": listeners, "ours_marker": ours_marker, "pkgs_all": raw["pkgs"]}
+
+
+def _own_proxies(report: dict[str, Any]) -> set[str]:
+    """Process names of the web servers that gisstack itself runs on this host."""
+    out: set[str] = set()
+    caddy = report["components"].get("caddy")
+    if caddy and caddy["ours"] and not caddy["foreign"]:
+        out.add("caddy")
+    if report.get("own_nginx"):
+        out.add("nginx")
+    return out
 
 
 def needed_ports(cfg: dict[str, Any], target: str = "native") -> dict[str, list[int]]:
@@ -273,7 +288,7 @@ def needed_ports(cfg: dict[str, Any], target: str = "native") -> dict[str, list[
     if cfg["components"].get("geoserver") and target == "native":
         on.add("tomcat")
     want = {"postgis": [int(cfg["postgres"]["port"])], "tomcat": [int(cfg["tomcat"]["port"])], "geoserver": [],
-            "qgis_server": [ops.QGIS_PORT], "mapproxy": [ops.MAPPROXY_PORT], "caddy": [80, 443], "webmap": []}
+            "qgis_server": [ops.QGIS_PORT], "mapproxy": [ops.MAPPROXY_PORT], "caddy": [80, 443], "nginx": [80, 443], "webmap": []}
     return {c: want[c] for c in want if c in on}
 
 
@@ -292,12 +307,15 @@ def conflicts(report: dict[str, Any], cfg: dict[str, Any], target: str = "native
     out: list[dict[str, Any]] = []
     seen: dict[tuple[str, int], dict[str, Any]] = {}
     comps = report["components"]
+    own_proxy = _own_proxies(report)
     for comp, ports in needed_ports(cfg, target).items():
         c = comps.get(comp)
         for l in report["listeners"]:
             if l["port"] not in ports:
                 continue
             who = l["proc"] or "?"
+            if comp in ("caddy", "nginx") and who in own_proxy:
+                continue                      # one of gisstack's own web servers holds the port: the installer switches between them safely
             if c is not None and c["ours"] and not c["foreign"] and (not l["proc"] or _is_ours_proc(comp, who)):
                 continue                      # our own, already running (a different process on our port is still a conflict)
             key = (comp, l["port"])

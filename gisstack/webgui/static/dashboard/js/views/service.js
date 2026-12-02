@@ -8,7 +8,7 @@ import { bytes, pct, seconds, clock } from "../format.js";
 import { control } from "./infra.js";
 import { t } from "../i18n.js";
 
-const NAMES = { postgis: "PostgreSQL / PostGIS", geoserver: "GeoServer", qgis_server: "QGIS Server", mapproxy: "MapProxy", webmap: "ვებ რუკები", caddy: "Caddy", tomcat: "Tomcat" };
+const NAMES = { postgis: "PostgreSQL / PostGIS", geoserver: "GeoServer", qgis_server: "QGIS Server", mapproxy: "MapProxy", webmap: "ვებ რუკები", caddy: "Caddy", nginx: "Nginx", tomcat: "Tomcat" };
 
 // pure: the few settings that matter for each program (never passwords)
 export function configSummary(id, cfg) {

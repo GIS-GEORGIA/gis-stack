@@ -86,10 +86,10 @@ class KubernetesTests(unittest.TestCase):
 
 class ModuleTests(unittest.TestCase):
     def test_every_generated_workload_has_an_entry(self):
-        self.assertEqual(sorted(hardening.CAPS), ["caddy", "geoserver", "init", "mapproxy", "postgis", "qgis", "tomcat"])
+        self.assertEqual(sorted(hardening.CAPS), ["caddy", "geoserver", "init", "mapproxy", "nginx", "postgis", "qgis", "tomcat"])
 
     def test_read_only_root_only_where_measured(self):
-        self.assertEqual(sorted(hardening.READ_ONLY_TMPFS), ["caddy", "mapproxy", "postgis"])
+        self.assertEqual(sorted(hardening.READ_ONLY_TMPFS), ["caddy", "mapproxy", "nginx", "postgis"])
         pg = hardening.compose_snippet("postgis", True)
         self.assertIn("    read_only: true", pg)
         self.assertIn("      - /var/run/postgresql", pg)

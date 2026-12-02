@@ -1,0 +1,13 @@
+# Other Tomcat web applications: /apps/<context>/ (manager is never exposed)
+# Tomcat drops ";parameters" from every path segment, so "/apps/x/..;/manager/html" reaches the manager although the proxy sees no "manager" prefix.
+# A segment that is empty, "." or ".." followed by ";" is only ever an attempt at that, so it is refused; ";jsessionid=..." on a real name stays allowed.
+location ~ "^/apps/(.*/)?\.{0,2};" {
+    return 403;
+}
+location ~* "^/apps/(host-)?manager" {
+    return 403;
+}
+location /apps/ {
+    include proxy.inc;
+    proxy_pass http://gs_tomcat/;
+}

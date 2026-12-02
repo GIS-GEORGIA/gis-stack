@@ -10,6 +10,8 @@
   gisstack status   -c stack.json [--watch] [--json]      live state, IP:port, health of every program
   gisstack start|stop|restart|enable|disable -c stack.json [program...]
   gisstack logs     -c stack.json geoserver [-n 200] [-f]
+  gisstack web-server list | status|validate|logs|start|stop|restart|enable|disable -c stack.json
+  gisstack web-server select caddy|nginx|external -c stack.json [--apply] [-y]   choose (and switch) the web server
   gisstack scan     -c stack.json                         what is already installed on the server?
   gisstack existing backup|remove tomcat caddy ...         back up / uninstall programs found by scan
   gisstack deploy   -c stack.json --existing postgis=adopt,caddy=reuse   decide per program
@@ -28,7 +30,7 @@ import time
 from typing import Any
 from pathlib import Path
 
-from . import __version__, backup as backup_mod, backup_crypto, config, deploy, deps, discover, existing, generate, i18n, journal, ops, preflight, projects, rotation, services, settings, transport, updater
+from . import __version__, catalog, fsutil, backup as backup_mod, backup_crypto, config, deploy, deps, discover, existing, generate, i18n, journal, ops, preflight, projects, rotation, services, settings, transport, updater, webproxy, webserver
 from .core import features, log, paths
 
 
@@ -64,6 +66,91 @@ def _parse_ssh(a: argparse.Namespace) -> dict | None:
     userhost, _, port = a.ssh.partition(":")
     user, _, host = userhost.rpartition("@")
     return {"user": user or "root", "host": host, "port": int(port or 22), "key": a.key or ""}
+
+
+def _web_server(a: argparse.Namespace, cfg: dict) -> int:
+    target = a.target or cfg["deploy_target"]
+    ssh = _parse_ssh(a)
+    if ssh is None:
+        return 2
+    if a.ws_cmd == "select":
+        return _web_server_select(a, target, ssh)
+    current = webproxy.selected(cfg)
+    try:
+        if a.ws_cmd == "status":
+            print(f"web_server: {current}")
+            if current == "external":
+                print(i18n.tr(webproxy.LABELS["external"]))
+                return 0
+            res = ops.status(cfg, a.mode, ssh, target, [current])
+            print(ops.format_table(res, color=sys.stdout.isatty()))
+            return 0 if all(r["ok"] for r in res["rows"]) else 1
+        if current == "external":
+            print(i18n.tr("ERROR: გარე რეჟიმში gisstack web სერვერს არ მართავს"), file=sys.stderr)
+            return 1
+        if a.ws_cmd == "validate":
+            lines = webproxy.validate(cfg, a.mode, ssh, target)
+        elif a.ws_cmd == "logs":
+            lines = ops.logs(cfg, a.mode, ssh, current, a.lines, a.follow, target=target)
+        else:
+            lines = ops.control(cfg, a.mode, ssh, a.ws_cmd, [current], target)
+        for line in lines:
+            print(i18n.tr(line), flush=True)
+    except deploy.DeployError as e:
+        print(f"ERROR: {i18n.tr(str(e))}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def _web_server_select(a: argparse.Namespace, target: str, ssh: dict) -> int:
+    if not a.config:
+        print("web-server select needs -c <configuration file>: the choice is saved there", file=sys.stderr)
+        return 2
+    try:
+        raw = _load(a.config)
+        old, new_raw, new_cfg = webproxy.prepare(raw, a.name)
+    except (config.ConfigError, deploy.DeployError) as e:
+        print(f"ERROR: {i18n.tr(str(e))}", file=sys.stderr)
+        return 2
+    print(f"web server: {old} -> {a.name}  ({target})")
+    for text in webproxy.implications(old, a.name, target, new_cfg):
+        print(" - " + i18n.tr(text))
+    if not a.yes:
+        question = "Switch the running stack now?" if a.apply else "Save this choice in the configuration file?"
+        try:
+            answer = input(question + " [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("nothing was changed")
+            return 1
+    if a.apply:
+        out = Path(a.out) if a.out else paths.bundles_dir() / new_cfg["project"]
+        try:
+            generate.generate_bundle(new_cfg, out)
+            services.ensure_ready(new_cfg, a.mode, ssh, target, skip_preflight=a.skip_preflight)
+            for line in webproxy.switch(new_cfg, out, target, a.mode, ssh, old):
+                print(i18n.tr(line), flush=True)
+        except services.PreflightFailed as e:
+            print(preflight.format_table(e.result), file=sys.stderr)
+            return 4
+        except services.Conflict as e:
+            print(discover.format_report(e.report), file=sys.stderr)
+            print("ERROR: " + i18n.tr(str(e)), file=sys.stderr)
+            return 3
+        except deploy.DeployError as e:
+            print(f"ERROR: {i18n.tr(str(e))}\nthe configuration file was not changed", file=sys.stderr)
+            return 1
+    path = Path(a.config)
+    previous = path.with_name(path.name + ".previous")
+    fsutil.write_private(previous, path.read_text(encoding="utf-8"))
+    fsutil.write_private(path, json.dumps(new_raw, indent=2, ensure_ascii=False) + "\n")
+    print(f"saved: {path} (previous version: {previous.name})")
+    if not a.apply:
+        print("not applied yet: add --apply, or run `gisstack deploy`")
+    return 0
 
 
 def _clean(a: argparse.Namespace, cfg: dict) -> int:
@@ -201,7 +288,7 @@ def _token(a: argparse.Namespace) -> int:
 
 def _api(a: argparse.Namespace) -> int:
     try:
-        from .api import docs, routes, routes_geoserver, routes_mapproxy, routes_monitor, routes_postgis, routes_security, routes_servers, routes_stackbackup  # noqa: F401 - importing registers the routes
+        from .api import docs, routes, routes_geoserver, routes_mapproxy, routes_monitor, routes_postgis, routes_security, routes_servers, routes_stackbackup, routes_webserver  # noqa: F401 - importing registers the routes
         from .api.registry import registry
     except ImportError as e:
         print(f"ERROR: the API needs Flask ({e}): pip install flask", file=sys.stderr)
@@ -683,6 +770,25 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("-n", "--lines", type=int, default=100)
     lg.add_argument("-f", "--follow", action="store_true")
 
+    ws = sub.add_parser("web-server", help="choose and manage the web server: Caddy, Nginx or an external one")
+    wsub = ws.add_subparsers(dest="ws_cmd", required=True)
+    wsub.add_parser("list", help="the available choices")
+    conn(wsub.add_parser("status", help="which web server is selected and whether it answers"))
+    w1 = wsub.add_parser("select", help="choose the web server (saved in the configuration file); --apply switches the running stack")
+    conn(w1)
+    w1.add_argument("name", choices=webserver.MODES)
+    w1.add_argument("--apply", action="store_true", help="switch the installed stack now (checked first, rolled back when the new one does not work)")
+    w1.add_argument("-o", "--out", help="bundle folder (default: ~/.gisstack/bundles/<project>)")
+    w1.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+    w1.add_argument("--skip-preflight", action="store_true")
+    for act in ops.ACTIONS:
+        conn(wsub.add_parser(act, help=f"{act} the selected web server"))
+    conn(wsub.add_parser("validate", help="check the web server configuration on the machine"))
+    w2 = wsub.add_parser("logs", help="the web server's log")
+    conn(w2)
+    w2.add_argument("-n", "--lines", type=int, default=100)
+    w2.add_argument("-f", "--follow", action="store_true")
+
     rt = sub.add_parser("rotate-credentials", help="change the PostgreSQL role password or the GeoServer admin password on an installed server")
     conn(rt)
     rt.add_argument("what", choices=rotation.WHAT)
@@ -880,6 +986,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lang={cur['lang']} (now: {settings.resolve_lang(cur['lang'])})  theme={cur['theme']}  repo={settings.REPO_URL}")
         return 0
 
+    if a.cmd == "web-server" and a.ws_cmd == "list":
+        for m in catalog.WEB_SERVERS:
+            print(f"{m['id']:<10} {i18n.tr(m['ka'])}")
+        return 0
+
     try:
         cfg = config.resolve(_load(a.config), persist_secrets=True)
     except config.ConfigError as e:
@@ -907,6 +1018,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd in ("status", "logs") or a.cmd in ops.ACTIONS:
         return _ops(a, cfg)
+
+    if a.cmd == "web-server":
+        return _web_server(a, cfg)
 
     if a.cmd == "monitor":
         return _monitor(a, cfg)
