@@ -31,6 +31,7 @@ const NAV = [
   { route: "service/geoserver", ico: "◍", label: "GeoServer", comp: "geoserver" },
   { route: "geoserver", ico: "◈", label: "GeoServer-ის მენეჯერი", comp: "geoserver", feature: "geoserver_manager" },
   { route: "service/qgis_server", ico: "◧", label: "QGIS Server", comp: "qgis_server" },
+  { route: "service/rustgeoserver", ico: "◨", label: "RustGeoServer (ექსპერიმენტული)", comp: "rustgeoserver" },
   { route: "mapproxy", ico: "◫", label: "MapProxy-ის მენეჯერი", comp: "mapproxy", feature: "mapproxy_manager" },
   { route: "service/mapproxy", ico: "▥", label: "MapProxy", comp: "mapproxy" },
   { route: "service/webmap", ico: "◎", label: "ვებ რუკები", comp: "webmap" },

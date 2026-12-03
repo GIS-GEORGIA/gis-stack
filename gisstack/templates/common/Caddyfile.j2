@@ -49,6 +49,18 @@ http://{{ domain }} {
 		}
 	}
 {% endif %}
+{% if c.rustgeoserver and rgs.public %}
+
+	# RustGeoServer (experimental): /rustgeoserver/wms, /rustgeoserver/health, /rustgeoserver/ready
+	handle_path /rustgeoserver/* {
+		reverse_proxy {{ up.rustgeoserver }} {
+			transport http {
+				dial_timeout 10s
+				response_header_timeout {{ rgs.request_timeout_s + 5 }}s
+			}
+		}
+	}
+{% endif %}
 {% if c.qgis_server %}
 
 	# QGIS Server: /qgis/?MAP=<project>&SERVICE=WMS&REQUEST=GetCapabilities

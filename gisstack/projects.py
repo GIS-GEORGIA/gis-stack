@@ -20,6 +20,7 @@ SECTIONS: dict[str, list[str]] = {
     "tomcat": ["tomcat"],
     "geoserver": ["geoserver"],
     "qgis_server": ["qgis"],
+    "rustgeoserver": ["rustgeoserver"],
     "mapproxy": ["mapproxy"],
     "caddy": ["web_server", "domain", "email", "tls"],
     "nginx": ["web_server", "domain", "email", "tls", "nginx"],

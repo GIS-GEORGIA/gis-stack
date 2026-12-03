@@ -23,6 +23,10 @@
   "only",
   "qgis"
  ],
+ "apply_args/compose/rustgeoserver": [
+  "only",
+  "rustgeoserver"
+ ],
  "apply_args/compose/tomcat": [
   "only",
   "tomcat"
@@ -55,6 +59,10 @@
   "only",
   "qgis"
  ],
+ "apply_args/k8s/rustgeoserver": [
+  "only",
+  "rustgeoserver"
+ ],
  "apply_args/k8s/tomcat": [
   "only",
   "tomcat"
@@ -86,6 +94,10 @@
  "apply_args/native/qgis_server": [
   "--only",
   "qgis"
+ ],
+ "apply_args/native/rustgeoserver": [
+  "--only",
+  "rustgeoserver"
  ],
  "apply_args/native/tomcat": [
   "--only",
@@ -164,6 +176,8 @@
  "logs/compose/postgis/True": "b8e22096e715f29d3250c31fd9449533af43582da5bfcdebc302c253a958c798",
  "logs/compose/qgis_server/False": "d6601b4429069983e5a5a4dacb0e0306ca7e67311d007ba50fbe88d665872b87",
  "logs/compose/qgis_server/True": "2fc0f8d4a53dadbdbb8917baf4c0facf5f16bf93ec1e7f4fa74644a23338556f",
+ "logs/compose/rustgeoserver/False": "0f37bd451a356a0edb1818f64bea97e5f48db8a1a6e7e292e425246ca940112f",
+ "logs/compose/rustgeoserver/True": "7286d60f54b56a18101b4d39506417696ef76e61bdf9b2e25ac8760d9caf2cec",
  "logs/compose/tomcat/False": "0af6f02d87a53762a3768a2e672cc3fce9062966502e120d7b4604ca51ccbc91",
  "logs/compose/tomcat/True": "e28e2d8defd6a7d36ca951b0b5ece0535bd4d8685d986c0324b16f71b7e373f6",
  "logs/compose/webmap/False": "64cec12abaff37797763a4545c5f58fb5ca3c884cc1289d4b1134027f25a91d7",
@@ -180,6 +194,8 @@
  "logs/k8s/postgis/True": "84419d6cb741febc435dc7114b789324e489aa46682edfa1240f727d4e273f65",
  "logs/k8s/qgis_server/False": "66cb7762d1cabb37d9c9316efaf116ca983c0001b5aa0c889ce77855a38225fe",
  "logs/k8s/qgis_server/True": "f4eb6da733f31d8602adafe1ebf1e375767a3cc18faa8aac757e3d4e0154b5d4",
+ "logs/k8s/rustgeoserver/False": "5560f163eb31ae0b6d1d5aa2e3721e2585568579559259be1658ccf51d8f15ee",
+ "logs/k8s/rustgeoserver/True": "ad617668485d3a119446f7a21caff9ac339302f6229a340fab499a15f638ae4c",
  "logs/k8s/tomcat/False": "5c10dc26eab0dff0eb7cb89e871fcf8f4cf5248e273420f925780dc8b3e9d53c",
  "logs/k8s/tomcat/True": "58a7e7d58cd6f83d6e3516fb67473de45342c8bd0f2a7a791e8606c4626231e1",
  "logs/k8s/webmap/False": "729b0131b9d0d2bce140941619c0a5fd26fbd607e0fa20dd6e8711d9c91ab46e",
@@ -196,11 +212,13 @@
  "logs/native/postgis/True": "9e5539613430f22c9cca0cb792b6723cfbf10064079590fb538fb210c8498372",
  "logs/native/qgis_server/False": "0476b858e896dd0048f9a994e27c65a5d7c98b267e943f88a6bc531995f35ab4",
  "logs/native/qgis_server/True": "5e81d1c605b1f832b8f90e407b234e3ed08ecaa2ffe6189cfec67b748cac9cf2",
+ "logs/native/rustgeoserver/False": "9f4e04ca231d00173589277310af970d929d68c7aea9fae7c37e4ed214ffe8cf",
+ "logs/native/rustgeoserver/True": "2f5e94ca94fd39752a39c1a9e17434683322b465f25126ad937d7a46852970c6",
  "logs/native/tomcat/False": "e3b22eebb6e4a15f01e93df0901f9e3c848916da6c2c00f1fabe41f0481dca17",
  "logs/native/tomcat/True": "cf8bbffb3782d5f0f21577039a6647321325f5154460bd997d3a06513bdda0ea",
  "logs/native/webmap/False": "2e6ccccde08f5a9f93a622db528737c1b4c9841dc12d35978d6ec589e812f8f7",
  "logs/native/webmap/True": "0c7ff32099ec51dfafc3e908a6dbb1f357d16018542ce2f92fdfe11bdf965d17",
  "status/compose": "a73069c19447f7e80ec9ecce3eb68f2a03a0af88754da6387acdf2af1db10311",
  "status/k8s": "06731254b3a14db8b5469cfed0b740e2dbe4e302f9dd75e3ae2427693234c705",
- "status/native": "a25bfe70761f17bf39baf6847ebfb38f661491b76735ba23f72fb1884223a316"
+ "status/native": "147385d9356ae24232dde539465262a90a192249688eb3266a3726078b9f270b"
 }

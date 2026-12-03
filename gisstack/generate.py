@@ -14,7 +14,7 @@ from typing import Any, Iterable
 
 import jinja2
 
-from . import __version__, catalog, fsutil, hardening, pins, podman_guard, webserver
+from . import __version__, catalog, fsutil, hardening, pins, podman_guard, rustgeoserver, webserver
 from .core.errors import DeployError
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -75,7 +75,7 @@ def effective_components(cfg: dict[str, Any], target: str) -> dict[str, bool]:
 
 
 NGINX_FILES = ("nginx.conf", "upstreams.inc", "proxy.inc", "site.inc", "tls.inc", "route-geoserver.inc", "route-mapproxy.inc", "route-qgis.inc",
-               "route-tomcat.inc", "route-web.inc")
+               "route-rustgeoserver.inc", "route-tomcat.inc", "route-web.inc")
 
 
 def nginx_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
@@ -157,6 +157,7 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
             "tomcat": f"127.0.0.1:{cfg['tomcat']['port']}",
             "mapproxy": "127.0.0.1:8081",
             "qgis": "127.0.0.1:9993",
+            "rustgeoserver": f"127.0.0.1:{cfg['rustgeoserver']['port']}",
             "webroot": "/var/www/gisstack/webmap",
             "mapproxy_conf": "/etc/gisstack/mapproxy/mapproxy.yaml",
             "mapproxy_cache": "/var/lib/gisstack/mapproxy/cache_data",
@@ -169,6 +170,7 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
             "tomcat": "tomcat:8080",
             "mapproxy": "mapproxy:8081",
             "qgis": "qgis:80",
+            "rustgeoserver": f"rustgeoserver:{rustgeoserver.CONTAINER_PORT}",
             "webroot": "/srv/webmap",
             "mapproxy_conf": "/etc/mapproxy/mapproxy.yaml",
             "mapproxy_cache": "/var/lib/mapproxy/cache_data",
@@ -189,7 +191,17 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
     preload = [e["id"] for e in catalog.EXTENSIONS
                if e.get("preload") and e["id"] in pg["extensions"]]
 
+    rgs = cfg["rustgeoserver"]
+    rgs_ctx: dict[str, Any] = {}
+    if comps["rustgeoserver"]:
+        published = bool(rgs["public"])
+        url = f"{public}/rustgeoserver" if published else f"http://127.0.0.1:{rgs['port']}"
+        rgs_ctx = {**rgs, "layers": rustgeoserver.layers(rgs), "version": rustgeoserver.version(), "min_rust": rustgeoserver.MIN_RUST,
+                   "container_port": rustgeoserver.CONTAINER_PORT, "public_url": url,
+                   "config_hash": rustgeoserver.config_hash({k: v for k, v in rgs.items() if k != "db_password"}, pg["db"], public, rustgeoserver.version())}
+
     return {
+        "rgs": rgs_ctx,
         "webmap_conf": webmap_conf(cfg, comps, basemap_url, bm["attr"]),
         "cfg": cfg,
         "c": comps,
@@ -260,6 +272,12 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["tomcat"]:
             yield "native", "native/tomcat.service.j2", "native/systemd/gisstack-tomcat.service", False
             yield "native", "native/setenv.sh.j2", "native/config/tomcat/setenv.sh", True
+        if c["rustgeoserver"]:
+            yield "native", "common/rustgeoserver.yaml.j2", "native/config/rustgeoserver/rustgeoserver.yaml", False
+            yield "native", "native/rustgeoserver.service.j2", "native/systemd/gisstack-rustgeoserver.service", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "native", "common/rustgeoserver-role.sql.j2", "native/config/rustgeoserver/role.sql", False
+                yield "native", "common/rustgeoserver-role-prune.sql.j2", "native/config/rustgeoserver/role-prune.sql", False
         if c["qgis_server"]:
             yield "native", "native/qgis.service.j2", "native/systemd/gisstack-qgis.service", False
             yield "native", "native/qgis.socket.j2", "native/systemd/gisstack-qgis.socket", False
@@ -272,6 +290,12 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["postgis"]:
             yield "compose", "common/init.sql.j2", "compose/postgis/init/01-extensions.sql", False
             yield "compose", "compose/postgis.Dockerfile.j2", "compose/postgis/Dockerfile", False
+        if c["rustgeoserver"]:
+            yield "compose", "common/rustgeoserver.yaml.j2", "compose/rustgeoserver/config/rustgeoserver.yaml", False
+            yield "compose", "compose/rustgeoserver.Dockerfile.j2", "compose/rustgeoserver/Dockerfile", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "compose", "common/rustgeoserver-role.sql.j2", "compose/rustgeoserver/role.sql", False
+                yield "compose", "common/rustgeoserver-role-prune.sql.j2", "compose/rustgeoserver/role-prune.sql", False
         if c["caddy"] or c["nginx"]:
             # both configurations: the one not selected stays on disk so that a failed switch can start the previous proxy again (up.sh)
             yield "compose", "common/Caddyfile.j2", "compose/caddy/Caddyfile", False
@@ -296,6 +320,13 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
             yield "k8s", "k8s/tomcat.yaml.j2", "k8s/tomcat.yaml", False
         if c["qgis_server"]:
             yield "k8s", "k8s/qgis.yaml.j2", "k8s/qgis.yaml", False
+        if c["rustgeoserver"]:
+            yield "k8s", "k8s/rustgeoserver.yaml.j2", "k8s/rustgeoserver.yaml", False
+            yield "k8s", "common/rustgeoserver.yaml.j2", "k8s/files/rustgeoserver.yaml", False
+            yield "k8s", "compose/rustgeoserver.Dockerfile.j2", "k8s/rustgeoserver-image/Dockerfile", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "k8s", "common/rustgeoserver-role.sql.j2", "k8s/rustgeoserver-db/role.sql", False
+                yield "k8s", "common/rustgeoserver-role-prune.sql.j2", "k8s/rustgeoserver-db/role-prune.sql", False
         if c["caddy"]:
             yield "k8s", "k8s/caddy.yaml.j2", "k8s/caddy.yaml", False
             yield "k8s", "common/Caddyfile.j2", "k8s/files/Caddyfile", False
@@ -466,10 +497,26 @@ def _render_bundle(cfg: dict[str, Any], out: Path) -> None:
                "Put your .qgs / .qgz projects here.\n"
                "WMS: /qgis/?MAP=/etc/qgisserver/<name>.qgs&SERVICE=WMS&REQUEST=GetCapabilities\n")
 
+    if cfg["components"]["rustgeoserver"]:
+        _write_rustgeoserver(out, targets)
+
     _write(out / BUNDLE_MARK, "generated by gisstack - this directory may be replaced by the next `gisstack generate`\n")
     _write(out / "README.md", env.get_template("common/README.md.j2").render(**ctx_any))
     clean = {k: v for k, v in cfg.items() if k != "_meta"}
     _write(out / "stack.json", json.dumps(clean, indent=2, ensure_ascii=False), secret=True)
+
+
+def _write_rustgeoserver(out: Path, targets: list[str]) -> None:
+    """The sources the server is built from, and the demo data it serves when no layer is configured."""
+    demo = (TEMPLATE_DIR / "common" / "rustgeoserver-demo.geojson").read_text(encoding="utf-8")
+    places = {"native": ("native/rustgeoserver/src", "native/config/rustgeoserver/data/demo.geojson"),
+              "compose": ("compose/rustgeoserver/src", "compose/rustgeoserver/config/data/demo.geojson"),
+              "k8s": ("k8s/rustgeoserver-image/src", "k8s/files/demo.geojson")}
+    for target in targets:
+        if target in places:
+            src, data = places[target]
+            rustgeoserver.copy_source(out / src)
+            _write(out / data, demo)
 
 
 def bundle_zip_bytes(bundle_dir: str | os.PathLike) -> bytes:

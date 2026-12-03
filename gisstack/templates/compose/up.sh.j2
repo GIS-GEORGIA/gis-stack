@@ -19,6 +19,24 @@ fi
 
 mkdir -p tomcat/webapps qgis/projects
 
+{% if c.rustgeoserver and rgs.layers %}
+# ---------------------------------------------------------------- RustGeoServer's read-only database role (before the service starts)
+rgs_db_role() {
+  local pw tries=90 f
+  pw="$(sed -n 's/^RGS_DB_PASSWORD=//p' .env | tail -n1)"
+  [ -n "$pw" ] || { echo "RGS_DB_PASSWORD is missing in .env" >&2; exit 1; }
+  $COMPOSE --env-file .env up -d --build postgis
+  until $COMPOSE --env-file .env exec -T postgis sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER"' </dev/null; do
+    tries=$((tries - 1)); [ "$tries" -gt 0 ] || { echo "PostGIS did not become ready" >&2; exit 1; }; sleep 2
+  done
+  for f in role.sql role-prune.sql; do
+    { printf "\\set pw '%s'\n" "$pw"; cat "rustgeoserver/$f"; } \
+      | $COMPOSE --env-file .env exec -T postgis sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+      || { echo "ERROR: could not prepare RustGeoServer's read-only database role (does every table in rustgeoserver.layers exist?)" >&2; exit 1; }
+  done
+}
+
+{% endif %}
 # ---------------------------------------------------------------- web server (Caddy | Nginx | external)
 PROXY={{ (proxy or '') | shq }}
 PROJECT={{ project | shq }}
@@ -116,6 +134,9 @@ deploy_stack() {   # external web server: gisstack runs none, the services publi
 
 case "${1:-up}" in
   up)
+{% if c.rustgeoserver and rgs.layers %}
+    rgs_db_role
+{% endif %}
     deploy_stack
     echo
     echo "Started. Check:  $COMPOSE ps"
@@ -125,6 +146,9 @@ case "${1:-up}" in
 {% endif %}
 {% if c.mapproxy %}
     echo "MapProxy:   {{ public | shdq }}/mapproxy/demo/"
+{% endif %}
+{% if c.rustgeoserver %}
+    echo "RustGeoServer (experimental{{ '' if rgs.public else ', this machine only' }}):  {{ rgs.public_url | shdq }}/wms?SERVICE=WMS&REQUEST=GetCapabilities"
 {% endif %}
     ;;
   down)  $COMPOSE --env-file .env down ;;
@@ -140,6 +164,9 @@ case "${1:-up}" in
       elif echo "$DEFINED" | grep -qx "$s"; then LIST="$LIST $s"; else echo "not part of this stack: $s"; fi
     done
     [ -n "$LIST" ] || [ "$WEB" = 1 ] || { echo "nothing to do" >&2; exit 1; }
+{% if c.rustgeoserver and rgs.layers %}
+    case " $LIST " in *" rustgeoserver "*|*" postgis "*) rgs_db_role ;; esac
+{% endif %}
     [ -z "$LIST" ] || $COMPOSE --env-file .env up -d --build $LIST
 {% if proxy %}
     [ "$WEB" = 0 ] || deploy_proxy

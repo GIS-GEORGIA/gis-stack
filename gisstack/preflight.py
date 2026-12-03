@@ -23,6 +23,7 @@ HOSTS_NATIVE = {
     "tomcat": ["dlcdn.apache.org", "archive.apache.org"],
     "geoserver": ["downloads.sourceforge.net"],
     "mapproxy": ["pypi.org", "files.pythonhosted.org"],
+    "rustgeoserver": ["index.crates.io", "static.crates.io"],
     "caddy": ["github.com"],
     "nginx": [],
 }
@@ -32,7 +33,8 @@ _DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$")
 
 def hosts_for(cfg: dict[str, Any], target: str) -> list[str]:
     if target != "native":
-        return list(HOSTS_CONTAINERS)
+        build = HOSTS_NATIVE["rustgeoserver"] if target == "compose" and cfg["components"].get("rustgeoserver") else []     # built from source
+        return list(HOSTS_CONTAINERS) + build
     comps = generate.effective_components(cfg, "native")
     out: list[str] = []
     for key, hosts in HOSTS_NATIVE.items():
@@ -53,6 +55,8 @@ def needs(cfg: dict[str, Any], target: str) -> dict[str, int]:
         disk, mem = disk + 1500, mem + 512
     if comps.get("mapproxy"):
         disk, mem = disk + 500, mem + 256
+    if comps.get("rustgeoserver") and target != "k8s":
+        disk, mem = disk + 3000, mem + 1536        # compiled from source on the server
     return {"disk_mb": disk, "mem_mb": mem}
 
 

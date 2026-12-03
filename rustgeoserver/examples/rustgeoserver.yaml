@@ -1,0 +1,44 @@
+# Example configuration. Runs out of the box with the bundled GeoJSON data:
+#   cargo run -p rustgeoserver -- --config examples/rustgeoserver.yaml
+# Then open examples/openlayers.html, or request:
+#   http://127.0.0.1:8080/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities
+server:
+  host: "127.0.0.1"          # use 0.0.0.0 deliberately, behind a reverse proxy with TLS
+  port: 8080
+  # public_url: "https://maps.example.com"
+  max_image_dimension: 4096
+  request_timeout_secs: 30
+
+sources:
+  demo:
+    type: geojson
+    path: data/demo.geojson   # relative to this file; may not escape its directory
+  # PostGIS (credentials come from the environment, never from this file):
+  # postgres:
+  #   type: postgis
+  #   connection_string: "${DATABASE_URL}"
+  #   pool_size: 8
+
+styles:
+  default: {}
+  roads:
+    stroke: "#d95f02"
+    stroke_width: 2.5
+  parcels:
+    fill: "#66c2a5aa"
+    stroke: "#1b7837"
+    stroke_width: 1.5
+
+layers:
+  - name: "demo:parcels"
+    title: "Demo parcels"
+    source: demo
+    srid: 4326
+    style: parcels
+  # - name: "public:roads"
+  #   source: postgres
+  #   table: public.roads
+  #   geometry_column: geom
+  #   srid: 4326
+  #   style: roads
+  #   max_features: 50000

@@ -198,7 +198,7 @@ Save a project, or only one program's settings of it.
 * Path parameter `name` (string, required) - project name
 * Request body (JSON):
   - `config` (object, required)
-  - `component` (string) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `nginx`, `webmap`
+  - `component` (string) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `rustgeoserver`, `mapproxy`, `caddy`, `nginx`, `webmap`
 * Response `data`:
   - `saved` (string, required)
 * Errors: 400, 401, 403
@@ -969,7 +969,7 @@ Read or follow a program's log (job; cancel it to stop following).
   - `mode` (string, required) - one of `local`, `ssh`
   - `ssh` (object)
   - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
-  - `component` (string, required) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `mapproxy`, `caddy`, `nginx`, `webmap`, `qgis`
+  - `component` (string, required) - one of `postgis`, `tomcat`, `geoserver`, `qgis_server`, `rustgeoserver`, `mapproxy`, `caddy`, `nginx`, `webmap`, `qgis`
   - `lines` (integer) - min `1`; max `5000`
   - `follow` (boolean)
 * Response `data`: `{"job": "<id>"}` (a background job)

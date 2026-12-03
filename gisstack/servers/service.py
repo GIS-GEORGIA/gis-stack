@@ -16,7 +16,7 @@ _KEY_RE = re.compile(r"^(os|kernel|arch|ver\.[a-z]+|svc\.[a-z_.@-]+|sha\.[a-z_.]
 # files whose content should be identical on servers that are meant to be twins; a hash never reveals the content
 HASHED = {"mapproxy.yaml": "/etc/gisstack/mapproxy/mapproxy.yaml", "seed.yaml": "/etc/gisstack/mapproxy/seed.yaml", "caddyfile": "/etc/caddy/Caddyfile",
           "nginx_site": "/etc/gisstack/nginx/site.inc"}
-UNITS = ("gisstack-tomcat.service", "gisstack-mapproxy.service", "caddy.service", "gisstack-nginx.service", "gisstack-qgis.service")
+UNITS = ("gisstack-tomcat.service", "gisstack-mapproxy.service", "caddy.service", "gisstack-nginx.service", "gisstack-qgis.service", "gisstack-rustgeoserver.service")
 
 PROBE = r"""
 . /etc/os-release 2>/dev/null

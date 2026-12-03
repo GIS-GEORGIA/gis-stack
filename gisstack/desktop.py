@@ -153,7 +153,7 @@ def recolor(w: tk.Misc, name: str) -> None:
 
 
 LAYER_HELP = ("ერთი ფენა ხაზზე:  სახელი | სათაური EN | სათაური KA | წყარო | WMS ფენა | URL\n"
-              "წყარო: geoserver | qgis | wms | tiles")
+              "წყარო: geoserver | qgis | wms | tiles  (მე-7 ველი, არასავალდებულო: WMS ვერსია 1.1.1 | 1.3.0)")
 
 
 def parse_layers(text: str) -> list[dict[str, str]]:
@@ -162,16 +162,20 @@ def parse_layers(text: str) -> list[dict[str, str]]:
         raw = raw.strip()
         if not raw or raw.startswith("#"):
             continue
-        parts = [p.strip() for p in raw.split("|")] + [""] * 6
-        name, title, title_ka, source, wms, url = parts[:6]
-        layers.append({"name": name, "title": title or name, "title_ka": title_ka,
-                       "source": source or "geoserver", "wms_layers": wms, "url": url})
+        parts = [p.strip() for p in raw.split("|")] + [""] * 7
+        name, title, title_ka, source, wms, url, version = parts[:7]
+        layer = {"name": name, "title": title or name, "title_ka": title_ka,
+                 "source": source or "geoserver", "wms_layers": wms, "url": url}
+        if version:
+            layer["wms_version"] = version
+        layers.append(layer)
     return layers
 
 
 def layers_to_text(layers: list[dict[str, Any]]) -> str:
     return "\n".join(" | ".join([l.get("name", ""), l.get("title", ""), l.get("title_ka", ""),
-                                 l.get("source", "geoserver"), l.get("wms_layers", ""), l.get("url", "")])
+                                 l.get("source", "geoserver"), l.get("wms_layers", ""), l.get("url", "")]
+                                + ([l["wms_version"]] if l.get("wms_version") else []))
                      for l in layers)
 
 
@@ -184,6 +188,7 @@ class App(tk.Tk):
         self.title(f"GIS Stack Installer {__version__}")
         self.geometry("1140x780")
         self.d = config.default_config()
+        self.rgs_section: dict[str, Any] = dict(self.d["rustgeoserver"])
         self.vars: dict[str, tk.Variable] = {}
         self.checks: dict[str, dict[str, tk.BooleanVar]] = {}
         self.log_q: queue.Queue[str | None] = queue.Queue()
@@ -367,7 +372,8 @@ class App(tk.Tk):
         box = ttk.LabelFrame(f, text="GeoServer გაფართოებები")
         box.grid(row=5, column=0, columnspan=2, sticky="we", pady=8)
         self._group(box, "gsext", catalog.GEOSERVER_EXTENSIONS, [], cols=4)
-        self._comp_bars(f, 6, ["geoserver", "tomcat", "qgis_server"])
+        self._entry(f, "RustGeoServer პორტი (ექსპერიმენტული)", "rustgeoserver.port", 6)
+        self._comp_bars(f, 7, ["geoserver", "tomcat", "qgis_server", "rustgeoserver"])
 
     def _tab_mapproxy(self, nb):
         f = self._tab(nb, "MapProxy")
@@ -823,6 +829,7 @@ class App(tk.Tk):
         cfg["geoserver"]["extensions"] = [k for k, v in self.checks["gsext"].items() if v.get()]
         cfg["mapproxy"]["grids"] = [k for k, v in self.checks["grid"].items() if v.get()]
         cfg["mapproxy"]["layers"] = parse_layers(self.layers_txt.get("1.0", "end"))
+        cfg["rustgeoserver"] = {**self.rgs_section, **cfg.get("rustgeoserver", {})}      # layers have no widgets: keep what was loaded
         cfg["targets"] = [k for k, v in self.checks["target"].items() if v.get()]
         # seed.levels / center are lists of numbers
         s = cfg["mapproxy"]["seed"]
@@ -1083,6 +1090,7 @@ class App(tk.Tk):
         self.ch_var.set(next((k for k, v in self.ch_map.items() if v == d["geoserver"]["channel"]), self.ch_var.get()))
         self.layers_txt.delete("1.0", "end")
         self.layers_txt.insert("1.0", layers_to_text(d["mapproxy"]["layers"]))
+        self.rgs_section = dict(d.get("rustgeoserver") or {})
 
     def do_apply(self, comp: str) -> None:
         """Save one program's settings, then roll out only that program."""

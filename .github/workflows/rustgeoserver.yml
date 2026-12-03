@@ -1,0 +1,142 @@
+name: rustgeoserver
+
+# Only for changes that can affect RustGeoServer.  The Python unit tests, shellcheck, yamllint and kubeconform over the rendered bundles are in tests.yml
+# (it renders this component too) and are not repeated here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rustgeoserver/**"
+      - "gisstack/rustgeoserver.py"
+      - "gisstack/templates/**"
+      - "gisstack/generate.py"
+      - "tests/test_rustgeoserver.py"
+      - "tests/integration/*rustgeoserver*"
+      - ".github/workflows/rustgeoserver.yml"
+  pull_request:
+    paths:
+      - "rustgeoserver/**"
+      - "gisstack/rustgeoserver.py"
+      - "gisstack/templates/**"
+      - "gisstack/generate.py"
+      - "tests/test_rustgeoserver.py"
+      - "tests/integration/*rustgeoserver*"
+      - ".github/workflows/rustgeoserver.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.100.1"                  # pinned: a new compiler or lint release must not fail an unrelated pull request
+  GISSTACK_REQUIRE_IMAGES: "1"             # an image that cannot be obtained fails, it never skips silently
+
+jobs:
+  test:
+    name: fmt, clippy, tests (with a real PostGIS), release build
+    runs-on: ubuntu-24.04
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy && rustup default "$RUST_VERSION"
+      - run: cargo fmt --all --check
+        working-directory: rustgeoserver
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: rustgeoserver
+      - run: cargo test --workspace --locked -- --nocapture
+        working-directory: rustgeoserver
+      - run: cargo build --release --locked -p rustgeoserver
+        working-directory: rustgeoserver
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flask jinja2 pyyaml
+      - name: The built server accepts the configuration the installer generates
+        env:
+          GISSTACK_TEST_RGS_BIN: ${{ github.workspace }}/rustgeoserver/target/release/rustgeoserver
+        run: python -m unittest tests.test_rustgeoserver -v
+
+  msrv:
+    name: build with the minimum Rust version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.89 --profile minimal
+      - run: cargo +1.89 build --locked
+        working-directory: rustgeoserver
+
+  compose:
+    name: container image and real Docker Compose (Caddy, Nginx, read-only role, MapProxy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Standalone image
+        run: |
+          docker build -t rustgeoserver:ci rustgeoserver
+          docker run --rm rustgeoserver:ci --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flask jinja2 pyyaml
+      - name: The generated Compose file is accepted by Docker Compose
+        run: |
+          echo '{"targets": ["compose"], "components": {"rustgeoserver": true}, "rustgeoserver": {"layers": [{"name": "public:t", "table": "public.t"}]}}' > /tmp/rgs.json
+          python -m gisstack generate -c /tmp/rgs.json -o /tmp/rgs-bundle
+          docker compose -f /tmp/rgs-bundle/compose/docker-compose.yml --env-file /tmp/rgs-bundle/compose/.env config --quiet
+      - name: Real Docker Compose
+        env:
+          GISSTACK_TEST_INTEGRATION: "1"
+        run: python -m unittest -v tests.integration.test_rustgeoserver_compose
+
+  native:
+    name: native install (Ubuntu 24.04 systemd container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flask jinja2 pyyaml
+      - name: install.sh builds, runs, changes and removes it
+        env:
+          GISSTACK_TEST_INSTALLER: "1"
+        run: python -m unittest -v tests.integration.test_rustgeoserver_native
+
+  kubernetes:
+    name: kubernetes (kind)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flask jinja2 pyyaml
+      - uses: helm/kind-action@v1
+      - name: Build the image from the generated bundle and load it into the cluster
+        run: |
+          echo '{"targets": ["k8s"], "components": {"rustgeoserver": true}, "k8s": {"rustgeoserver_image": "gisstack/rustgeoserver:ci"}}' > /tmp/rgs.json
+          python -m gisstack generate -c /tmp/rgs.json -o /tmp/rgs-bundle
+          docker build -t gisstack/rustgeoserver:ci /tmp/rgs-bundle/k8s/rustgeoserver-image
+          kind load docker-image gisstack/rustgeoserver:ci --name chart-testing
+      - name: RustGeoServer on the cluster
+        env:
+          GISSTACK_TEST_K8S: "1"
+          GISSTACK_TEST_RGS_IMAGE: gisstack/rustgeoserver:ci
+        run: python -m unittest -v tests.integration.test_rustgeoserver_k8s
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true

@@ -2,6 +2,8 @@
 
 *Describes the code at the audited revision (package 0.1.2 + the work released as 0.1.3). This document is descriptive: it records how the system works today. Proposed changes live in [ROADMAP.md](ROADMAP.md); problems are catalogued in [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md).*
 
+Where each part of the repository belongs (including the services developed here, such as [RustGeoServer](RUSTGEOSERVER.md)): [REPOSITORY.md](REPOSITORY.md).
+
 ## 1. What the system is
 
 GIS-STACK is a **generator + operator** for a GIS server stack. From one configuration it renders deployment files (a *bundle*) for three targets and can run, inspect, update, back up and remove the result, locally or over SSH.

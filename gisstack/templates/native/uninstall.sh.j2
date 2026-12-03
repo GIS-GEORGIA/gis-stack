@@ -9,14 +9,14 @@
 #                                               ... and uninstall the PostgreSQL server itself
 #                                               (refuses if it holds other databases, unless --force-postgres)
 #
-# Components: postgis tomcat geoserver qgis mapproxy caddy nginx webmap
+# Components: postgis tomcat geoserver qgis rustgeoserver mapproxy caddy nginx webmap
 # Without --purge PostgreSQL and its databases are never touched.
 set -Eeuo pipefail
 trap 'echo "ERROR: failed near line $LINENO" >&2' ERR
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALL="postgis tomcat geoserver qgis mapproxy caddy nginx webmap"
+ALL="postgis tomcat geoserver qgis rustgeoserver mapproxy caddy nginx webmap"
 SEL=""; PURGE=0; RMPG=0; FORCEPG=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -90,6 +90,14 @@ if has qgis; then
     rm -f /etc/apt/sources.list.d/qgis.sources /etc/apt/keyrings/qgis-archive-keyring.gpg
     rm_user qgis
   fi
+fi
+
+if has rustgeoserver; then
+  log "RustGeoServer"
+  rm_unit gisstack-rustgeoserver
+  rm -rf /opt/gisstack/rustgeoserver /etc/gisstack/rustgeoserver
+  rmdir /opt/gisstack 2>/dev/null || true
+  if [ "$PURGE" = 1 ]; then rm -rf /var/lib/gisstack/rustgeoserver; rm_user rustgeoserver; fi    # build cache and the build user
 fi
 
 if has mapproxy; then

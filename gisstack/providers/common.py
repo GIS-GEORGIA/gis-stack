@@ -9,7 +9,7 @@ from .. import catalog, generate, webserver
 from ..core.errors import DeployError
 
 ACTIONS = ("start", "stop", "restart", "enable", "disable")
-ORDER = ["postgis", "tomcat", "geoserver", "qgis_server", "mapproxy", "caddy", "nginx", "webmap"]   # start order
+ORDER = ["postgis", "tomcat", "geoserver", "qgis_server", "rustgeoserver", "mapproxy", "caddy", "nginx", "webmap"]   # start order
 QGIS_PORT, MAPPROXY_PORT = 9993, 8081
 TARGETS = ("native", "compose", "k8s")
 NAMES = {c["id"]: c["ka"] for c in catalog.COMPONENTS}
@@ -52,7 +52,8 @@ PG_READY_FN = ("pg_ready() { b=\"$(command -v pg_isready || ls /usr/lib/postgres
                "elif (exec 3<>/dev/tcp/127.0.0.1/$1) 2>/dev/null; then echo open; else echo closed; fi; }")
 
 PUBLIC_PATH = {"geoserver": "/geoserver/web/", "mapproxy": "/mapproxy/demo/",
-                "qgis_server": "/qgis/?SERVICE=WMS&REQUEST=GetCapabilities", "caddy": "/", "nginx": "/", "webmap": "/"}
+                "qgis_server": "/qgis/?SERVICE=WMS&REQUEST=GetCapabilities",
+                "rustgeoserver": "/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities", "caddy": "/", "nginx": "/", "webmap": "/"}
 
 
 # A real answer from QGIS Server without a project is HTTP 500 carrying an OGC exception document ("ServerException ... Project file error").  A status code
@@ -62,6 +63,8 @@ BODY_MARKER = {"qgis_server": "Exception"}
 
 
 def urls(cfg: dict[str, Any], comp: str) -> list[str]:
+    if comp == "rustgeoserver" and not cfg["rustgeoserver"]["public"]:
+        return [f"http://127.0.0.1:{cfg['rustgeoserver']['port']}/wms?SERVICE=WMS&REQUEST=GetCapabilities"]       # this machine only
     if comp not in PUBLIC_PATH or not webserver.active(cfg["components"]):
         return []
     base = public(cfg)[0]
@@ -84,12 +87,18 @@ def checks(cfg: dict[str, Any], target: str, ids: list[str]) -> list[dict[str, A
                         "url": f"http://127.0.0.1:{tp}/geoserver/ows?service=wms&request=GetCapabilities"})
         if "qgis_server" in ids:
             out.append({"comp": "qgis_server", "label": f"fcgi :{QGIS_PORT}", "kind": "tcp", "port": QGIS_PORT})
+        if "rustgeoserver" in ids:
+            rp = int(cfg["rustgeoserver"]["port"])
+            out.append({"comp": "rustgeoserver", "label": f"ready :{rp}", "kind": "http", "url": f"http://127.0.0.1:{rp}/ready"})
         if "mapproxy" in ids:
             out.append({"comp": "mapproxy", "label": f"http :{MAPPROXY_PORT}", "kind": "http",
                         "url": f"http://127.0.0.1:{MAPPROXY_PORT}/demo/"})
+    if target == "compose" and "rustgeoserver" in ids and not cfg["rustgeoserver"]["public"]:
+        rp = int(cfg["rustgeoserver"]["port"])       # not published: probed on the loopback port the Compose file gives it
+        out.append({"comp": "rustgeoserver", "label": f"ready :{rp}", "kind": "http", "url": f"http://127.0.0.1:{rp}/ready"})
     if edge:
         for comp in ids:
-            if comp in PUBLIC_PATH:
+            if comp in PUBLIC_PATH and not (comp == "rustgeoserver" and not cfg["rustgeoserver"]["public"]):
                 if target == "compose":
                     # Compose: the host port of Caddy is whatever `.env` (HTTP_PORT / HTTPS_PORT) published - ask the engine, do not assume 80/443 (S-3)
                     url = f"{base}:@PORT@{PUBLIC_PATH[comp]}"
