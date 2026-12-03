@@ -30,7 +30,7 @@
  "compose/webmap/index.html": "da3fb701cd74c3dfa4f87545c3e8b7cc6ed02a53866ea79b0e5fa8fd81a8413d",
  "compose/webmap/style.css": "2ffbfd3968e4a9e0c46b56d43450b3c48e8b0ba5bca7c7730e0c1593963aacec",
  "k8s/apply.sh": "75fe89d8bc6cca211c0b13d77b01b2eb782e5e3c72a42b1c4773906ce81cd222",
- "k8s/caddy.yaml": "52ecc58c6a06c42ae60b2c4691381bc5620632e646dff193dc5f87c7e580ad11",
+ "k8s/caddy.yaml": "be03396f5782b9fae8d6ec8b50d9a9d4769bd021fb0adcbd47eecf4ed2fab273",
  "k8s/files/Caddyfile": "cdddb896fba093befc032de5bdb986c0085a4cef58ad59353c0337ef871afb19",
  "k8s/files/app.py": "1f89e33887929dbfdfbbd49825e961916c4b24cc79b3aa0886843409f9a2e2c4",
  "k8s/files/init-extensions.sql": "45262192416174d4ecd9c150105c39f8b3819ebf525b263d3b435bfe1c5446f1",

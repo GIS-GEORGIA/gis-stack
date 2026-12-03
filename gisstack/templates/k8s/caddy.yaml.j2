@@ -65,6 +65,10 @@ spec:
           ports:
             - containerPort: 80
             - containerPort: 443
+          readinessProbe:            # apply.sh retires the previous web server only when this one is ready, so "ready" must mean "listening"
+            tcpSocket:
+              port: 80
+            periodSeconds: 5
           volumeMounts:
             - name: caddyfile
               mountPath: /etc/caddy
