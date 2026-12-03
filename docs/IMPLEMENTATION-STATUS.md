@@ -12,7 +12,7 @@ Statuses (used consistently):
 
 Verification levels: **unit** (fakes / local stand-ins), **real** (real Docker, kind, Chromium, PostgreSQL, GeoServer, gpg run in this phase), **CI** (GitHub Actions).
 
-## Web server choice: Caddy, Nginx, external (2026-12-03) - committed; GitHub results not yet recorded
+## Web server choice: Caddy, Nginx, external (2026-12-03) - committed (`055c901`), GitHub results below
 
 Code: `gisstack/webserver.py`, `webproxy.py`, `templates/nginx/`, switching in `install.sh` / `up.sh` / `apply.sh`; description in `docs/WEB-SERVERS.md`.
 
@@ -24,6 +24,12 @@ Code: `gisstack/webserver.py`, `webproxy.py`, `templates/nginx/`, switching in `
 - `nginx -t` on `nginx:stable` (1.30), shellcheck (without SC2336 / SC2337 of the newer local version), kubeconform on `nginx.yaml`, ruff, mypy, JS unit tests; dashboard page and its confirmation dialog viewed in a browser (the switch itself was not started from the page).
 
 **Defects found by these runs and fixed:** regenerating a bundle in place broke bind mounts of running containers (older defect); Compose without a proxy published Tomcat and MapProxy on the same port 8081 (older defect); the native Nginx rollback failed on the `tls` directory and left the server stopped; the web map counted as missing in external mode on Compose.
+
+**VERIFIED (CI, `055c901`):**
+- `tests` (run 46959208724) success: Python 3.9-3.13, lint and types, dependency and code security checks, shell / YAML / Compose / Kubernetes validation, package build and install.
+- `codeql` (run 46959208550) success.
+- `integration` (run [46959682668](https://github.com/GIS-GEORGIA/gis-stack/actions/runs/46959682668), `workflow_dispatch`) success in all jobs: gate, browser end-to-end, compose (real Docker), kubernetes (kind), kubernetes-gis (kind), installer on Ubuntu 24.04, Ubuntu 22.04, Debian 12, Rocky 9 and Alma 9. In its logs: `test_webserver_compose.py` ran 7 tests, OK; `test_webserver_native.py` (Ubuntu 24.04 job only, by design) OK.
+- The kind jobs cover the existing Kubernetes features, not web server switching. The `podman` workflow was not run on this commit.
 
 **UNVERIFIED:** Kubernetes with a real cluster (stub kubectl and schema validation only); Podman; native on Ubuntu 22.04, Debian, Rocky / Alma (SELinux), Fedora, arm64; native QGIS FastCGI and GeoServer through Nginx; Let's Encrypt through certbot; custom certificates on a running server; switching over SSH; WebSocket traffic; classic page and Tk controls by hand. `test_4` of the Compose suite failed once before the rollback was changed to wait for the restored server; its output of that run was lost, so the cause is presumed.
 
