@@ -107,6 +107,15 @@ class GenerationTests(Home):
             steps = (out / "native/install.sh").read_text().split('ALL_STEPS="', 1)[1].split('"', 1)[0].split()
             self.assertEqual([s for s in steps if s in ("caddy", "nginx", "webexternal")], [mode if mode in webserver.PROXIES else "webexternal"])
 
+    def test_a_kubernetes_web_server_is_ready_only_when_it_listens(self):
+        # without a probe a Caddy that answers nothing counted as ready, and apply.sh removed the working Nginx (found on a real kind cluster)
+        for mode in webserver.PROXIES:
+            out = self.bundle(mode, web_server=mode)
+            docs = yaml.safe_load_all((out / "k8s" / f"{mode}.yaml").read_text())
+            dep = next(d for d in docs if d["kind"] == "Deployment")
+            probe = dep["spec"]["template"]["spec"]["containers"][0].get("readinessProbe")
+            self.assertEqual((probe or {}).get("tcpSocket"), {"port": 80}, mode)
+
     def test_the_published_ports_of_the_backends_follow_the_mode(self):
         for mode in webserver.MODES:
             out = self.bundle(mode, web_server=mode)

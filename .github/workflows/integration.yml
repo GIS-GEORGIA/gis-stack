@@ -137,7 +137,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -180,6 +180,10 @@ jobs:
         env:
           GISSTACK_TEST_K8S: "1"
         run: python -m unittest discover -s tests -p 'test_k8s_clean_keeps_data.py' -v
+      - name: "Web server switching on the kind cluster (Nginx, Caddy, external; invalid and non-answering replacements)"
+        env:
+          GISSTACK_TEST_K8S: "1"
+        run: python -m unittest discover -s tests -p 'test_webserver_k8s.py' -v
       - name: Diagnostics (pod status, events, describe, logs) - kept for every failure
         if: failure()
         run: |
