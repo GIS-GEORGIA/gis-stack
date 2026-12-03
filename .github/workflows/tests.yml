@@ -39,7 +39,8 @@ jobs:
         run: |
           cat > /tmp/all.json <<'JSON'
           {"targets": ["native", "compose", "k8s"], "components": {"geoserver": true, "tomcat": true, "qgis_server": true, "rustgeoserver": true, "mapproxy": true, "caddy": true, "webmap": true},
-           "k8s": {"rustgeoserver_image": "registry.example.org/rustgeoserver:0.1.0"}}
+           "k8s": {"rustgeoserver_image": "registry.example.org/rustgeoserver:0.1.0"},
+           "rustgeoserver": {"layers": [{"name": "public:roads", "table": "public.roads"}]}}
           JSON
           python3 -m gisstack generate -c /tmp/all.json -o /tmp/bundle
       - name: shellcheck (repository scripts and rendered scripts)

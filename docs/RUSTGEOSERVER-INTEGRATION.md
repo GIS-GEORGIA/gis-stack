@@ -85,12 +85,29 @@ Run on 2026-12-03 on the integration branch. Podman 5.7.1 in a Fedora 43 WSL mac
 - QGIS, OpenLayers or ArcGIS as clients.
 - Native on any distribution other than Ubuntu 26.04; native with Caddy; `--purge`; the restore-after-failed-health path; password rotation against a running service (unit tested only).
 
+## Pre-pull-request review (2026-12-03, Linux, Docker Engine 29.10.1)
+
+Changed in the review: private by default (`rustgeoserver.public`), a dedicated read-only PostgreSQL role, `wms_version` for MapProxy sources, bounded concurrency, a health check for the private Compose service, a stricter systemd unit and Kubernetes security context, license files inside the container image, a pinned Rust image, CI jobs for Compose and Kubernetes. These replace statements of the sections above (database user, publication through the web server, MapProxy).
+
+| Check | Result |
+|---|---|
+| Python unit suite | pass (opt-in suites skipped) |
+| The three earlier `DepsTests` failures | reproduced on the untouched base commit: they appear only for a non-root user on a system without `sudo`; the suite passes elsewhere |
+| Rust 1.100.1: `fmt --check`, `clippy -D warnings`, 32 tests including real PostGIS | pass |
+| `rustgeoserver/Dockerfile` standalone build | pass |
+| `tests/integration/test_rustgeoserver_compose.py` on Docker Engine: build, health, private by default, read-only role, Caddy, Nginx, GetCapabilities, GetMap (4326 / CRS:84 / 3857), MapProxy 1.3.0 source, stop / restart / remove | 5/5 |
+| `tests/integration/test_rustgeoserver_k8s.py` on kind (Kubernetes 1.37): disabled, demo layer, PostGIS layers, read-only role, hardened pod, removal | 4/4 |
+| QGIS 3.44.16 and 4.4.0 | 14/14 each |
+| `tests/integration/test_rustgeoserver_native.py`, Ubuntu 24.04 systemd container | pass. It found two defects, fixed: `install.sh` did not install the C library development files (link failure on a clean server), and a toolchain given with `RGS_CARGO` could not find `rustc` |
+| kubeconform, shellcheck on the rendered scripts | pass |
+| Classic web page and dashboard in a browser; desktop GUI load / save round trip under Xvfb | pass |
+
+Not verified: native installation on a real host or on another distribution than Ubuntu 24.04, native rustup-less distribution cargo packages, Podman after the review's changes, a published (`public: true`) route on Kubernetes, a custom Kubernetes image with another user than uid 10001, the new GitHub workflow.
+
 ## Remaining integration work
 
 - Publish a versioned container image so that Compose and Kubernetes need no build on the server.
 - A release process for RustGeoServer versions (it is 0.1.0 and versioned independently of gis-stack).
 - Add the `LICENSE-APACHE` text, or decide to license `rustgeoserver/` as MIT only (owner's decision).
 - Form fields for layers in the GUIs.
-- A way to set the WMS version of a MapProxy `wms` source (RustGeoServer only speaks 1.3.0). Adding `wms_opts: {version: '1.3.0'}` to the generated `mapproxy.yaml` by hand worked in the test stack, but a regenerated bundle overwrites it.
-- A read-only database role for the service.
 - Monitoring metrics beyond service state and probes.

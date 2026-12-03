@@ -318,7 +318,7 @@ EN: dict[str, str] = {
     'დრო ამოიწურა (სერვერი არ პასუხობს)': 'Timed out (the server does not respond)',
     "ელ-ფოსტა (Let's Encrypt)": "E-mail (Let's Encrypt)",
     'ენა': 'Language',
-    'ერთი ფენა ხაზზე:  სახელი | სათაური EN | სათაური KA | წყარო | WMS ფენა | URL\nწყარო: geoserver | qgis | wms | tiles': 'One layer per line:  name | title EN | title KA | source | WMS layer | URL\nsource: geoserver | qgis | wms | tiles',
+    'ერთი ფენა ხაზზე:  სახელი | სათაური EN | სათაური KA | წყარო | WMS ფენა | URL\nწყარო: geoserver | qgis | wms | tiles  (მე-7 ველი, არასავალდებულო: WMS ვერსია 1.1.1 | 1.3.0)': 'One layer per line:  name | title EN | title KA | source | WMS layer | URL\nsource: geoserver | qgis | wms | tiles  (optional 7th field: WMS version 1.1.1 | 1.3.0)',
     'ერთი შესასვლელი: /, /geoserver, /mapproxy, /qgis; ავტომატური TLS': 'One entry point: /, /geoserver, /mapproxy, /qgis; automatic TLS',
     'ეს დაყენება შეიძლება განახლდეს ავტომატურად (ჩამოტვირთვა → SHA-256 შემოწმება → pip).': 'This installation can be updated automatically (download -> SHA-256 check -> pip).',
     'ეს ფუნქცია მხოლოდ native სამიზნეზეა (ჩანართი „სამიზნე / Deploy“).': 'This feature is only for the native target (tab "Target / Deploy").',
@@ -807,11 +807,19 @@ EN.update({
 EN.update({
     "RustGeoServer (ექსპერიმენტული)": "RustGeoServer (Experimental)",
     "ექსპერიმენტული Rust სერვერი: მხოლოდ WMS 1.3.0 (GetCapabilities, GetMap PNG) PostGIS-იდან; GeoServer-ს არ ცვლის": "Experimental Rust server: WMS 1.3.0 only (GetCapabilities, GetMap PNG) from PostGIS; does not replace GeoServer",
+    "წყარო: geoserver | qgis | wms | tiles  (მე-7 ველი, არასავალდებულო: WMS ვერსია 1.1.1 | 1.3.0)":
+        "source: geoserver | qgis | wms | tiles  (optional 7th field: WMS version 1.1.1 | 1.3.0)",
+    "rustgeoserver.db_user: ცალკე read-only როლი უნდა იყოს, არა სტეკის ან postgres მომხმარებელი":
+        "rustgeoserver.db_user: it must be a separate read-only role, not the stack's or the postgres user",
+    "rustgeoserver.public = true: RustGeoServer-ს ავტორიზაცია არ აქვს, გამოქვეყნებულ ფენებს ნებისმიერი წაიკითხავს, ვინც სერვერს უკავშირდება":
+        "rustgeoserver.public = true: RustGeoServer has no authentication; anyone who can reach the server can read the published layers",
     "RustGeoServer ექსპერიმენტულია: მხოლოდ WMS 1.3.0, ავტორიზაციის გარეშე; GeoServer-ს და QGIS Server-ს არ ცვლის": "RustGeoServer is experimental: WMS 1.3.0 only, no authentication; it does not replace GeoServer or QGIS Server",
     "k8s.rustgeoserver_image: Kubernetes-ზე RustGeoServer-ს მზა image სჭირდება (ააგე ბანდლის k8s/rustgeoserver-image-დან)": "k8s.rustgeoserver_image: on Kubernetes RustGeoServer needs a prebuilt image (build it from the bundle's k8s/rustgeoserver-image)",
     "rustgeoserver.layers: PostGIS ფენებს postgis კომპონენტი სჭირდება": "rustgeoserver.layers: PostGIS layers need the postgis component",
     "rustgeoserver.layers: ფენის სახელები არ უნდა მეორდებოდეს": "rustgeoserver.layers: layer names must not repeat",
-    "მხოლოდ WMS 1.3.0 PostGIS-იდან, ავტორიზაციის გარეშე. ფენები იწერება კონფიგურაციის ფაილში: rustgeoserver.layers (docs/RUSTGEOSERVER.md).": "WMS 1.3.0 from PostGIS only, without authentication. Layers are written in the configuration file: rustgeoserver.layers (docs/RUSTGEOSERVER.md).",
+    "მხოლოდ WMS 1.3.0 PostGIS-იდან, ავტორიზაციის გარეშე, ამიტომ ნაგულისხმევად ხელმისაწვდომია მხოლოდ ამ მანქანიდან (გამოსაქვეყნებლად: rustgeoserver.public). ფენები იწერება კონფიგურაციის ფაილში: rustgeoserver.layers (docs/RUSTGEOSERVER.md).": "WMS 1.3.0 from PostGIS only, without authentication, so by default it is reachable only from this machine (to publish it: rustgeoserver.public). Layers are written in the configuration file: rustgeoserver.layers (docs/RUSTGEOSERVER.md).",
+    "გამოქვეყნებულია (ავტორიზაციის გარეშე)": "published (without authentication)",
+    "მხოლოდ ამ მანქანიდან": "this machine only",
     "RustGeoServer პორტი (ექსპერიმენტული)": "RustGeoServer port (experimental)",
     "ექსპერიმენტული": "experimental",
     "პროტოკოლი": "protocol",

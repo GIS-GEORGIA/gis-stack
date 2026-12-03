@@ -41,7 +41,7 @@ server {
 {% if c.qgis_server %}
     include route-qgis.inc;
 {% endif %}
-{% if c.rustgeoserver %}
+{% if c.rustgeoserver and rgs.public %}
     include route-rustgeoserver.inc;
 {% endif %}
 {% if c.tomcat %}

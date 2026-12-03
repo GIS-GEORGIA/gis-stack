@@ -153,7 +153,7 @@ def recolor(w: tk.Misc, name: str) -> None:
 
 
 LAYER_HELP = ("ერთი ფენა ხაზზე:  სახელი | სათაური EN | სათაური KA | წყარო | WMS ფენა | URL\n"
-              "წყარო: geoserver | qgis | wms | tiles")
+              "წყარო: geoserver | qgis | wms | tiles  (მე-7 ველი, არასავალდებულო: WMS ვერსია 1.1.1 | 1.3.0)")
 
 
 def parse_layers(text: str) -> list[dict[str, str]]:
@@ -162,16 +162,20 @@ def parse_layers(text: str) -> list[dict[str, str]]:
         raw = raw.strip()
         if not raw or raw.startswith("#"):
             continue
-        parts = [p.strip() for p in raw.split("|")] + [""] * 6
-        name, title, title_ka, source, wms, url = parts[:6]
-        layers.append({"name": name, "title": title or name, "title_ka": title_ka,
-                       "source": source or "geoserver", "wms_layers": wms, "url": url})
+        parts = [p.strip() for p in raw.split("|")] + [""] * 7
+        name, title, title_ka, source, wms, url, version = parts[:7]
+        layer = {"name": name, "title": title or name, "title_ka": title_ka,
+                 "source": source or "geoserver", "wms_layers": wms, "url": url}
+        if version:
+            layer["wms_version"] = version
+        layers.append(layer)
     return layers
 
 
 def layers_to_text(layers: list[dict[str, Any]]) -> str:
     return "\n".join(" | ".join([l.get("name", ""), l.get("title", ""), l.get("title_ka", ""),
-                                 l.get("source", "geoserver"), l.get("wms_layers", ""), l.get("url", "")])
+                                 l.get("source", "geoserver"), l.get("wms_layers", ""), l.get("url", "")]
+                                + ([l["wms_version"]] if l.get("wms_version") else []))
                      for l in layers)
 
 

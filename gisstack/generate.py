@@ -194,9 +194,11 @@ def build_context(cfg: dict[str, Any], target: str) -> dict[str, Any]:
     rgs = cfg["rustgeoserver"]
     rgs_ctx: dict[str, Any] = {}
     if comps["rustgeoserver"]:
+        published = bool(rgs["public"])
+        url = f"{public}/rustgeoserver" if published else f"http://127.0.0.1:{rgs['port']}"
         rgs_ctx = {**rgs, "layers": rustgeoserver.layers(rgs), "version": rustgeoserver.version(), "min_rust": rustgeoserver.MIN_RUST,
-                   "container_port": rustgeoserver.CONTAINER_PORT, "public_url": f"{public}/rustgeoserver",
-                   "config_hash": rustgeoserver.config_hash(rgs, pg["db"], pg["user"], public, rustgeoserver.version())}
+                   "container_port": rustgeoserver.CONTAINER_PORT, "public_url": url,
+                   "config_hash": rustgeoserver.config_hash({k: v for k, v in rgs.items() if k != "db_password"}, pg["db"], public, rustgeoserver.version())}
 
     return {
         "rgs": rgs_ctx,
@@ -273,6 +275,9 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["rustgeoserver"]:
             yield "native", "common/rustgeoserver.yaml.j2", "native/config/rustgeoserver/rustgeoserver.yaml", False
             yield "native", "native/rustgeoserver.service.j2", "native/systemd/gisstack-rustgeoserver.service", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "native", "common/rustgeoserver-role.sql.j2", "native/config/rustgeoserver/role.sql", False
+                yield "native", "common/rustgeoserver-role-prune.sql.j2", "native/config/rustgeoserver/role-prune.sql", False
         if c["qgis_server"]:
             yield "native", "native/qgis.service.j2", "native/systemd/gisstack-qgis.service", False
             yield "native", "native/qgis.socket.j2", "native/systemd/gisstack-qgis.socket", False
@@ -288,6 +293,9 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
         if c["rustgeoserver"]:
             yield "compose", "common/rustgeoserver.yaml.j2", "compose/rustgeoserver/config/rustgeoserver.yaml", False
             yield "compose", "compose/rustgeoserver.Dockerfile.j2", "compose/rustgeoserver/Dockerfile", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "compose", "common/rustgeoserver-role.sql.j2", "compose/rustgeoserver/role.sql", False
+                yield "compose", "common/rustgeoserver-role-prune.sql.j2", "compose/rustgeoserver/role-prune.sql", False
         if c["caddy"] or c["nginx"]:
             # both configurations: the one not selected stays on disk so that a failed switch can start the previous proxy again (up.sh)
             yield "compose", "common/Caddyfile.j2", "compose/caddy/Caddyfile", False
@@ -316,6 +324,9 @@ def _plan(cfg: dict[str, Any]) -> Iterable[tuple[str, str, str, bool]]:
             yield "k8s", "k8s/rustgeoserver.yaml.j2", "k8s/rustgeoserver.yaml", False
             yield "k8s", "common/rustgeoserver.yaml.j2", "k8s/files/rustgeoserver.yaml", False
             yield "k8s", "compose/rustgeoserver.Dockerfile.j2", "k8s/rustgeoserver-image/Dockerfile", False
+            if cfg["rustgeoserver"]["layers"]:
+                yield "k8s", "common/rustgeoserver-role.sql.j2", "k8s/rustgeoserver-db/role.sql", False
+                yield "k8s", "common/rustgeoserver-role-prune.sql.j2", "k8s/rustgeoserver-db/role-prune.sql", False
         if c["caddy"]:
             yield "k8s", "k8s/caddy.yaml.j2", "k8s/caddy.yaml", False
             yield "k8s", "common/Caddyfile.j2", "k8s/files/Caddyfile", False

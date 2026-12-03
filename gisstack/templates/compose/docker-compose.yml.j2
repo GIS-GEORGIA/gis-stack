@@ -139,11 +139,14 @@ services:
       RGS_PUBLIC_URL: {{ public }}{{ '${' ~ pv ~ ':+:${' ~ pv ~ '}}' }}/rustgeoserver
       RGS_CONFIG_HASH: "{{ rgs.config_hash }}"     # a changed configuration re-creates the container
 {% if rgs.layers %}
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgis:5432/${POSTGRES_DB}
+      DATABASE_URL: postgres://{{ rgs.db_user }}:${RGS_DB_PASSWORD}@postgis:5432/${POSTGRES_DB}     # the read-only role (up.sh creates it)
 {% endif %}
     volumes:
       - ./rustgeoserver/config:/etc/rustgeoserver:ro{{ Z }}
-{% if not proxy %}
+{% if not rgs.public %}
+    ports:
+      - "127.0.0.1:{{ rgs.port }}:{{ rgs.container_port }}"     # no authentication: this machine only (rustgeoserver.public publishes it)
+{% elif not proxy %}
     ports:
       - "{{ bind }}:{{ rgs.port }}:{{ rgs.container_port }}"
 {% endif %}

@@ -117,7 +117,11 @@ def default_config() -> dict[str, Any]:
         # Experimental WMS server. port: the native listen port, and the published port of the container when no web server is in front.
         # layers: PostGIS tables of this stack ({name, title, table, geometry_column, srid, fill, stroke, stroke_width, point_radius, max_features});
         # without any, a small built-in demo layer is served.
-        "rustgeoserver": {"port": 8090, "max_image_dimension": 4096, "request_timeout_s": 30, "layers": []},
+        # public: the service has NO authentication, so by default it is reachable only from the machine itself (and the stack's own network);
+        # true = published through the web server (/rustgeoserver/), or on network.bind when there is none.
+        # db_user / db_password: its own read-only PostgreSQL role, with SELECT on the configured layer tables only (generated password).
+        "rustgeoserver": {"port": 8090, "public": False, "db_user": "gisstack_rgs", "db_password": "", "max_image_dimension": 4096,
+                          "max_concurrent_requests": 16, "request_timeout_s": 30, "layers": []},
         "mapproxy": {
             "grids": ["GLOBAL_WEBMERCATOR"],
             "cache_type": "file",
@@ -279,7 +283,8 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
     # Passwords end up in shell, YAML, SQL and XML; keep the alphabet safe everywhere.
     for label, val in (("postgres.password", pg["password"]),
                        ("geoserver.admin_password", gs["admin_password"]),
-                       ("tomcat.manager_password", cfg["tomcat"]["manager_password"])):
+                       ("tomcat.manager_password", cfg["tomcat"]["manager_password"]),
+                       ("rustgeoserver.db_password", cfg["rustgeoserver"]["db_password"])):
         if val and not _SECRET_RE.match(str(val)):
             errors.append(f"{label}: 8-64 სიმბოლო, მხოლოდ A-Z a-z 0-9 _ . -")
 
@@ -306,7 +311,11 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
             errors.append("rustgeoserver.layers: PostGIS ფენებს postgis კომპონენტი სჭირდება")
         if "k8s" in cfg["targets"] and not cfg["k8s"]["rustgeoserver_image"]:
             errors.append("k8s.rustgeoserver_image: Kubernetes-ზე RustGeoServer-ს მზა image სჭირდება (ააგე ბანდლის k8s/rustgeoserver-image-დან)")
+        if cfg["rustgeoserver"]["db_user"] in (pg["user"], "postgres"):
+            errors.append("rustgeoserver.db_user: ცალკე read-only როლი უნდა იყოს, არა სტეკის ან postgres მომხმარებელი")
         meta_warnings.append("RustGeoServer ექსპერიმენტულია: მხოლოდ WMS 1.3.0, ავტორიზაციის გარეშე; GeoServer-ს და QGIS Server-ს არ ცვლის")
+        if cfg["rustgeoserver"]["public"]:
+            meta_warnings.append("rustgeoserver.public = true: RustGeoServer-ს ავტორიზაცია არ აქვს, გამოქვეყნებულ ფენებს ნებისმიერი წაიკითხავს, ვინც სერვერს უკავშირდება")
 
     mp = cfg["mapproxy"]
     if comps["mapproxy"]:
@@ -349,6 +358,8 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
         fill(pg, "password", "postgres.password")
         fill(cfg["geoserver"], "admin_password", "geoserver.admin_password")
         fill(cfg["tomcat"], "manager_password", "tomcat.manager_password")
+        if cfg["components"]["rustgeoserver"] and cfg["rustgeoserver"]["layers"]:
+            fill(cfg["rustgeoserver"], "db_password", "rustgeoserver.db_password")
         if store is not None and saved != before:
             fsutil.private_dir(store.parent)
             fsutil.write_private(store, json.dumps(saved))

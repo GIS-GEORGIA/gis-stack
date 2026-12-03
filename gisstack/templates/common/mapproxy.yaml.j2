@@ -113,6 +113,10 @@ sources:
       transparent: true
 {% endif %}
 {% endif %}
+{% if l.get('wms_version') and l.source != 'tiles' %}
+    wms_opts:
+      version: {{ l.wms_version | yq }}
+{% endif %}
 {% endfor %}
 
 grids:

@@ -689,7 +689,7 @@ step_rustgeoserver() {
   local APP=/opt/gisstack/rustgeoserver B=/var/lib/gisstack/rustgeoserver CONF=/etc/gisstack/rustgeoserver CARGO NEW
   local SRC="$HERE/rustgeoserver/src"
   ensure_user rustgeoserver "$B"
-  pkg_install gcc
+  if [ "$FAMILY" = deb ]; then pkg_install gcc libc6-dev; else pkg_install gcc glibc-devel; fi     # the linker needs the C library's headers and objects too
   if ! CARGO="$(rgs_cargo)"; then
     pkg_try cargo
     CARGO="$(rgs_cargo)" || die "RustGeoServer needs cargo $RGS_MIN_RUST or newer, installed system-wide (this distribution's package is older or missing). Install a toolchain the user 'rustgeoserver' can run (rustup with RUSTUP_HOME/CARGO_HOME under /usr/local) and set RGS_CARGO, or use the Compose target."
@@ -697,7 +697,8 @@ step_rustgeoserver() {
   install -d -o rustgeoserver -g rustgeoserver "$B" "$B/cargo" "$B/target"
   rm -rf "$B/src"; cp -r "$SRC" "$B/src"; chown -R rustgeoserver:rustgeoserver "$B/src"
   log "RustGeoServer: compiling (the first build takes several minutes)"
-  (cd "$B/src" && runuser -u rustgeoserver -- env HOME="$B" CARGO_HOME="$B/cargo" CARGO_TARGET_DIR="$B/target" ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+  # cargo finds rustc through PATH, and a toolchain given with RGS_CARGO (rustup under /usr/local/cargo) is not on it
+  (cd "$B/src" && runuser -u rustgeoserver -- env PATH="$(dirname "$CARGO"):$PATH" HOME="$B" CARGO_HOME="$B/cargo" CARGO_TARGET_DIR="$B/target" ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
       "$CARGO" build --release --locked -p rustgeoserver) || die "RustGeoServer did not compile; the installed version (if any) was not touched"
 
   install -d -m 755 "$APP/bin" "$CONF" "$CONF/data" "$CONF/new" "$CONF/new/data"
@@ -706,7 +707,10 @@ step_rustgeoserver() {
   install -m 644 "$HERE/config/rustgeoserver/rustgeoserver.yaml" "$CONF/new/rustgeoserver.yaml"
   install -m 644 "$HERE/config/rustgeoserver/data/demo.geojson" "$CONF/new/data/demo.geojson"
 {% if rgs.layers %}
-  ( umask 077; printf 'DATABASE_URL=postgres://%s:%s@127.0.0.1:%s/%s\n' "$DB_USER" "$DB_PASSWORD" "$PG_PORT" "$DB_NAME" > "$CONF/rustgeoserver.env.new" )
+  # the service connects as its own read-only role (SELECT on the layer tables only); the password reaches psql on stdin
+  { printf "\\set pw '%s'\n" "$RGS_DB_PASSWORD"; cat "$HERE/config/rustgeoserver/role.sql"; } | psql_pg -q -d "$DB_NAME" \
+    || die "could not prepare RustGeoServer's read-only database role (does every table in rustgeoserver.layers exist?); the installed version was not touched"
+  ( umask 077; printf 'DATABASE_URL=postgres://%s:%s@127.0.0.1:%s/%s\n' "$RGS_DB_USER" "$RGS_DB_PASSWORD" "$PG_PORT" "$DB_NAME" > "$CONF/rustgeoserver.env.new" )
   (set -a; . "$CONF/rustgeoserver.env.new"; set +a; cd /tmp && runuser -u rustgeoserver -- "$NEW" --config "$CONF/new/rustgeoserver.yaml" --check) \
     || die "RustGeoServer rejected the new configuration (does every table in rustgeoserver.layers exist?); the installed version was not touched"
   mv -f "$CONF/rustgeoserver.env.new" "$CONF/rustgeoserver.env"
@@ -735,6 +739,9 @@ step_rustgeoserver() {
     fi
     die "RustGeoServer did not answer (journalctl -u gisstack-rustgeoserver)"
   fi
+{% if rgs.layers %}
+  psql_pg -q -d "$DB_NAME" < "$HERE/config/rustgeoserver/role-prune.sql" || echo "WARN: grants of removed layers could not be taken back" >&2
+{% endif %}
   log "$("$APP/bin/rustgeoserver" --version) is running"
 }
 {% endif %}
@@ -786,7 +793,11 @@ echo "  GeoServer:    $SCHEME://$DOMAIN/geoserver/web/"
 echo "  MapProxy:     $SCHEME://$DOMAIN/mapproxy/demo/"
 {% endif %}
 {% if c.rustgeoserver %}
-echo "  RustGeoServer (experimental):  $SCHEME://$DOMAIN/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities"
+{% if rgs.public %}
+echo "  RustGeoServer (experimental, no authentication):  $SCHEME://$DOMAIN/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities"
+{% else %}
+echo "  RustGeoServer (experimental, this machine only):  http://127.0.0.1:$RGS_PORT/wms?SERVICE=WMS&REQUEST=GetCapabilities"
+{% endif %}
 {% endif %}
 {% if c.qgis_server %}
 echo "  QGIS Server:  $SCHEME://$DOMAIN/qgis/?MAP=$QGIS_PROJECTS_DIR/<project>.qgs&SERVICE=WMS&REQUEST=GetCapabilities"

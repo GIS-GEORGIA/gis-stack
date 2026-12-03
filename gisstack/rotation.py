@@ -58,15 +58,6 @@ if ! login_ok "$NEWPW"; then
 fi
 setkv /etc/gisstack/stack.env DB_PASSWORD
 setcred /etc/gisstack/credentials.txt pg
-RGS_ENV="${GS_RGS_ENV:-/etc/gisstack/rustgeoserver/rustgeoserver.env}"
-if [ -f "$RGS_ENV" ]; then   # RustGeoServer keeps its database URL in this file (value via the environment, not argv)
-  t="$(mktemp)"
-  awk 'BEGIN { pw = ENVIRON["NEWPW"] }
-    match($0, /^DATABASE_URL=postgres:\/\/[^:@\/]*:/) { head = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1); sub(/^[^@]*/, "", rest); $0 = head pw rest }
-    { print }' "$RGS_ENV" > "$t"
-  cat "$t" > "$RGS_ENV"; rm -f "$t"
-  systemctl try-restart gisstack-rustgeoserver.service || echo "WARN: restart gisstack-rustgeoserver by hand" >&2
-fi
 echo "ROTATED=postgres"
 """
 

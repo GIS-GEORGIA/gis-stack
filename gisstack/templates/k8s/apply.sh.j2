@@ -29,6 +29,21 @@ replace_stale_pod() {   # $1 = statefulset name
   done
 }
 
+{% if c.rustgeoserver and rgs.layers %}
+# RustGeoServer's read-only database role: created inside the PostGIS pod; the password comes from the cluster Secret and goes to psql on stdin
+rgs_db_role() {
+  local pw f
+  pw="$(kubectl -n "$NS" get secret gisstack-secrets -o 'jsonpath={.data.RGS_DB_PASSWORD}' | base64 -d)"
+  [ -n "$pw" ] || { echo "RGS_DB_PASSWORD is missing in the Secret gisstack-secrets" >&2; exit 1; }
+  kubectl -n "$NS" rollout status statefulset/postgis --timeout=300s
+  for f in role.sql role-prune.sql; do
+    { printf "\\set pw '%s'\n" "$pw"; cat "rustgeoserver-db/$f"; } \
+      | kubectl -n "$NS" exec -i statefulset/postgis -- sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+      || { echo "ERROR: could not prepare RustGeoServer's read-only database role (does every table in rustgeoserver.layers exist?)" >&2; exit 1; }
+  done
+}
+
+{% endif %}
 # ---------------------------------------------------------------- web server (Caddy | Nginx | external)
 PROXY={{ (proxy or '') | shq }}
 previous_proxy() { local p; for p in caddy nginx; do [ "$p" = "$PROXY" ] || ! kubectl -n "$NS" get "deployment/$p" >/dev/null 2>&1 || echo "$p"; done; }
@@ -72,6 +87,11 @@ case "${1:-apply}" in
     kubectl -n "$NS" rollout status deployment/geoserver --timeout=600s
 {% endif %}
 {% if c.rustgeoserver %}
+{% if rgs.layers %}
+    rgs_db_role
+    # a pod that started before the role existed would wait out its crash back-off
+    [ "$(kubectl -n "$NS" get deployment/rustgeoserver -o 'jsonpath={.status.readyReplicas}')" = 1 ] || kubectl -n "$NS" rollout restart deployment/rustgeoserver
+{% endif %}
     kubectl -n "$NS" rollout status deployment/rustgeoserver --timeout=300s
 {% endif %}
 {% if c.mapproxy %}
@@ -100,6 +120,9 @@ case "${1:-apply}" in
       [ -n "$c" ] || continue
 {% if proxy %}
       if [ "$c" = "$PROXY" ]; then wait_proxy; continue; fi
+{% endif %}
+{% if c.rustgeoserver and rgs.layers %}
+      if [ "$c" = rustgeoserver ]; then rgs_db_role; kubectl -n "$NS" rollout restart deployment/rustgeoserver; fi      # the service reads its settings only at start
 {% endif %}
       if [ "$c" = postgis ]; then replace_stale_pod postgis; kubectl -n "$NS" rollout status statefulset/postgis --timeout=300s
       else kubectl -n "$NS" rollout status "deployment/$c" --timeout=600s; fi

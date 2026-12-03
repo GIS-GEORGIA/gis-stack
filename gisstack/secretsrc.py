@@ -14,7 +14,7 @@ from typing import Optional, Protocol
 from .core.errors import SecretError
 
 MAX_SECRET_FILE = 4096
-NAMES = ("postgres.password", "geoserver.admin_password", "tomcat.manager_password")
+NAMES = ("postgres.password", "geoserver.admin_password", "tomcat.manager_password", "rustgeoserver.db_password")
 
 
 class SecretProvider(Protocol):

@@ -50,7 +50,7 @@ cd k8s && ./apply.sh           # = kubectl apply -k .
 - MapProxy დემო: `{{ public }}/mapproxy/demo/` · WMTS/TMS/WMS `{{ public }}/mapproxy/…`
 {% endif %}
 {% if c.rustgeoserver %}
-- RustGeoServer (ექსპერიმენტული, მხოლოდ WMS 1.3.0): `{{ public }}/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities`
+- RustGeoServer (ექსპერიმენტული, მხოლოდ WMS 1.3.0, ავტორიზაციის გარეშე{{ '' if rgs.public else '; მხოლოდ ამ მანქანიდან' }}): `{{ rgs.public_url }}/wms?SERVICE=WMS&REQUEST=GetCapabilities`
 {% endif %}
 {% if c.qgis_server %}
 - QGIS Server: `{{ public }}/qgis/?MAP=<პროექტი>.qgs&SERVICE=WMS&REQUEST=GetCapabilities`

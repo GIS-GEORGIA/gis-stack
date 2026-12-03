@@ -159,7 +159,7 @@ def _levels(v: Any) -> tuple[Any, str | None]:
 
 
 # ---------------------------------------------------------------- schema (path -> check)
-LAYER_KEYS = {"name", "title", "title_ka", "source", "wms_layers", "url", "qgis_map"}
+LAYER_KEYS = {"name", "title", "title_ka", "source", "wms_layers", "url", "qgis_map", "wms_version"}
 
 
 def _layer(v: Any) -> tuple[Any, str | None]:
@@ -173,7 +173,10 @@ def _layer(v: Any) -> tuple[Any, str | None]:
         "wms_layers": _text(300, _WMS_LAYERS),
         "url": _text(500, _URL),
         "qgis_map": _text(100, _QGIS_MAP),
+        "wms_version": _enum("", "1.1.1", "1.3.0"),      # empty / absent = MapProxy's own default (1.1.1)
     }
+    if out.get("wms_version") and out.get("source") == "tiles":
+        return v, "wms_version applies to WMS sources only (source: geoserver, qgis, wms)"
     for k, c in checks.items():
         if k in out:
             nv, err = c(out[k])
@@ -263,6 +266,8 @@ def schema(basemaps: list[str]) -> dict[str, Check]:
         "geoserver.image": lambda v: (v, None) if v == "" else t(300, _IMAGE)(v),
         "qgis.projects_dir": _path, "qgis.processes": _int(1, 64),
         "rustgeoserver.port": _int(1, 65535), "rustgeoserver.max_image_dimension": _int(1, 16384),
+        "rustgeoserver.public": _bool, "rustgeoserver.db_user": t(63, re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")),
+        "rustgeoserver.max_concurrent_requests": _int(1, 1024),
         "rustgeoserver.request_timeout_s": _int(1, 3600), "rustgeoserver.layers": _list_of(_rgs_layer, 200),
         "mapproxy.meta_size": _pair(_int(1, 32), _int(1, 32)), "mapproxy.meta_buffer": _int(0, 1024),
         "mapproxy.concurrent_tile_creators": _int(1, 64), "mapproxy.workers": _int(1, 64),

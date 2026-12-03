@@ -27,20 +27,24 @@ spec:
         app: rustgeoserver
     spec:
 {{ khard_pod }}
+      automountServiceAccountToken: false
       containers:
         - name: rustgeoserver
 {{ khard.rustgeoserver }}
+{% if cfg.security.harden_containers %}
+            runAsNonRoot: true
+            runAsUser: 10001          # the user of the generated Dockerfile; the server writes no file
+            readOnlyRootFilesystem: true
+{% endif %}
           image: {{ k8s.rustgeoserver_image | yq }}
 {% if rgs.layers %}
           env:
             - name: POSTGRES_DB
               valueFrom: {secretKeyRef: {name: gisstack-secrets, key: POSTGRES_DB}}
-            - name: POSTGRES_USER
-              valueFrom: {secretKeyRef: {name: gisstack-secrets, key: POSTGRES_USER}}
-            - name: POSTGRES_PASSWORD
-              valueFrom: {secretKeyRef: {name: gisstack-secrets, key: POSTGRES_PASSWORD}}
+            - name: RGS_DB_PASSWORD          # the read-only role (apply.sh creates it)
+              valueFrom: {secretKeyRef: {name: gisstack-secrets, key: RGS_DB_PASSWORD}}
             - name: DATABASE_URL
-              value: postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgis:5432/$(POSTGRES_DB)
+              value: postgres://{{ rgs.db_user }}:$(RGS_DB_PASSWORD)@postgis:5432/$(POSTGRES_DB)
 {% endif %}
           ports:
             - containerPort: {{ rgs.container_port }}

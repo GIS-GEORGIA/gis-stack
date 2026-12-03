@@ -42,7 +42,10 @@ Without `layers`, one demo layer `demo:shapes` is published, so the service can 
 | Setting | Default | Meaning |
 |---|---|---|
 | `rustgeoserver.port` | 8090 | native listen port; for containers, the published port when there is no web server (`web_server: external`) |
+| `rustgeoserver.public` | `false` | the service has no authentication: `false` = reachable only from the machine itself and the stack's own network; `true` = published (see "Access") |
+| `rustgeoserver.db_user` / `db_password` | `gisstack_rgs` / generated | the read-only PostgreSQL role it connects as (see "PostGIS connection") |
 | `rustgeoserver.max_image_dimension` | 4096 | largest `WIDTH` / `HEIGHT` |
+| `rustgeoserver.max_concurrent_requests` | 16 | requests served at once; each large map takes up to `WIDTH x HEIGHT x 4` bytes per request, further requests get `server busy` |
 | `rustgeoserver.request_timeout_s` | 30 | server-side request timeout |
 | `rustgeoserver.layers[]` | `[]` | `name`, `table` (required); `title`, `geometry_column` (`geom`), `srid` (4326), `fill`, `stroke` (`#rgb`, `#rrggbb`, `#rrggbbaa`), `stroke_width`, `point_radius`, `max_features` (100000) |
 | `k8s.rustgeoserver_image` | — | required on Kubernetes |
@@ -69,26 +72,51 @@ Version: `GET /rustgeoserver/health` returns it; the container image is tagged w
 
 ## Access
 
-Behind the stack's web server (Caddy or Nginx, identical paths):
+RustGeoServer has **no authentication and no TLS of its own**: whoever can reach it reads every published layer. That decides the deployment boundary.
 
-- `…/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities`
-- `…/rustgeoserver/health` (process is up), `…/rustgeoserver/ready` (every layer's database answers)
+| `rustgeoserver.public` | Behind Caddy / Nginx | `web_server: external` | Kubernetes |
+|---|---|---|---|
+| `false` (default) | not routed; Compose publishes `127.0.0.1:<port>`, native listens on `127.0.0.1` | `127.0.0.1` only, whatever `network.bind` says | ClusterIP `rustgeoserver:8080`, no route |
+| `true` | `…/rustgeoserver/wms`, `/rustgeoserver/health`, `/rustgeoserver/ready` | on `network.bind` | routed by the stack's web server |
 
-In QGIS or OpenLayers use `…/rustgeoserver/wms` as the WMS 1.3.0 address. **Neither client has been tested yet.**
+Publish only data that is public. For anything else keep the default and reach it through SSH forwarding or a VPN, or put an authenticating proxy in front (`web_server: external`). On Kubernetes any pod of the cluster can reach the ClusterIP service; no NetworkPolicy is generated.
 
-The route has **no authentication**: whoever can reach the web server can read every published layer. Do not publish data that is not public.
+`/rustgeoserver/ready` names the layers whose database does not answer.
+
+In QGIS use `…/wms` as the address of a WMS connection (see [compatibility](../rustgeoserver/docs/compatibility.md) for what was tested).
 
 ## PostGIS connection
 
-RustGeoServer uses the stack's own PostGIS and database user; no second database is created. Credentials are never written into `rustgeoserver.yaml` (it only says `${DATABASE_URL}`):
+RustGeoServer uses the stack's PostGIS, but **not** its database user. When layers are configured, every deployment creates or updates a dedicated role (`gisstack_rgs`):
 
-| Target | Where `DATABASE_URL` comes from |
-|---|---|
-| Compose / Podman | the service environment, built from `.env` (0600); host `postgis` on the internal network |
-| native | `/etc/gisstack/rustgeoserver/rustgeoserver.env` (root, 0600; written only when layers are configured), host `127.0.0.1`; `gisstack rotate-credentials postgres` rewrites it and restarts the service |
-| Kubernetes | from the `gisstack-secrets` Secret |
+* `LOGIN` only: no superuser, no create database / role, no row security bypass; at most 20 connections; `default_transaction_read_only`; `statement_timeout` = `request_timeout_s`;
+* `SELECT` on the configured layer tables only; a table removed from `layers` loses the grant;
+* its own generated password, kept like the other secrets (`~/.gisstack/secrets/<project>.json`), passed to `psql` on standard input.
 
-Limitations: the connection is not TLS-encrypted (fine inside one host or container network); it uses the stack's main database user, not a read-only role; layers must be tables of the stack's database.
+The stack's own user and every other role are not changed. If a role of that name already exists and gis-stack did not create it, the deployment stops and says so (choose another `rustgeoserver.db_user`). Every layer table must exist before the deployment: deploy once without layers (or only PostGIS), load the data, then add the layers.
+
+| Target | Who creates the role | Where `DATABASE_URL` comes from |
+|---|---|---|
+| Compose / Podman | `up.sh` (`compose/rustgeoserver/role.sql`), before the service starts. A plain `docker compose up` does not run it | the service environment, from `.env` (0600) |
+| native | `install.sh` step `rustgeoserver` | `/etc/gisstack/rustgeoserver/rustgeoserver.env` (root, 0600) |
+| Kubernetes | `apply.sh` (`k8s/rustgeoserver-db/`), inside the PostGIS pod. `kubectl apply -k .` alone does not run it | the `gisstack-secrets` Secret |
+
+Rotating the stack's PostgreSQL password does not affect it. To change the role's own password, change `rustgeoserver.db_password` (or its entry in the secrets file) and apply again. Restoring a database backup onto a server that never had RustGeoServer: deploy the stack with it first, so that the role the dump grants to exists.
+
+The connection is not TLS-encrypted (it stays inside one host or container network).
+
+## Use it behind MapProxy
+
+MapProxy asks a WMS source for version 1.1.1 unless told otherwise; RustGeoServer speaks 1.3.0 only. Set `wms_version` on the layer:
+
+```json
+{"mapproxy": {"layers": [
+  {"name": "roads", "title": "Roads", "source": "wms", "wms_layers": "public:roads",
+   "url": "http://rustgeoserver:8080/wms", "wms_version": "1.3.0"}
+]}}
+```
+
+The address is `http://rustgeoserver:8080/wms` on Compose and Kubernetes and `http://127.0.0.1:8090/wms` on a native host (`rustgeoserver.public` is not needed for this). `wms_version` (`1.1.1` or `1.3.0`) exists for every WMS-type MapProxy source; without it the generated file is unchanged. The desktop GUI takes it as an optional 7th field of a layer line; the web page keeps a loaded value.
 
 ## Deployment per target
 
@@ -116,7 +144,8 @@ There is nothing to back up: the service keeps no data, and its configuration is
 | `LayerNotDefined` | use the `<Name>` from GetCapabilities |
 | map is empty for EPSG:4326 | WMS 1.3.0 reads that BBOX as latitude, longitude; use `CRS:84` for longitude, latitude |
 | `InvalidParameterValue … only WMS VERSION=1.3.0` | the client asks for 1.1.1, which is not implemented |
-| a MapProxy layer with RustGeoServer as source answers `Could not get any sources` | MapProxy asks for WMS 1.1.1 and the stack has no setting for the source version yet; this combination is not supported |
+| a MapProxy layer with RustGeoServer as source answers `Could not get any sources` | set `"wms_version": "1.3.0"` on that MapProxy layer |
+| deployment stops at `could not prepare RustGeoServer's read-only database role` | a table in `rustgeoserver.layers` does not exist yet, or `db_user` names a role gis-stack did not create |
 | `more than N features in this view` | zoom in, or raise `max_features` of the layer |
 | 502 right after `up` | the first start waits for PostGIS; check `gisstack logs rustgeoserver` |
 | native: `needs cargo 1.89 or newer` | see "Native" above |
@@ -124,7 +153,7 @@ There is nothing to back up: the service keeps no data, and its configuration is
 
 ## Current limitations
 
-No WFS, WMTS, tiles, raster data, labels, SLD, GetFeatureInfo, GetLegendGraphic, WMS 1.1.1, attribute filters, authentication or TLS to PostgreSQL. No grid-based datum shifts. No client (QGIS, OpenLayers, ArcGIS) has been verified, nothing has been compared with GeoServer output, and no benchmark has been run.
+No WFS, WMTS, tiles, raster data, labels, SLD, GetFeatureInfo, GetLegendGraphic, WMS 1.1.1, attribute filters, authentication or TLS to PostgreSQL. No grid-based datum shifts. Of the clients only QGIS (headless) and MapProxy have been verified; OpenLayers and ArcGIS have not, nothing has been compared with GeoServer output, no OGC compliance suite and no benchmark has been run.
 
 ## Verification record
 

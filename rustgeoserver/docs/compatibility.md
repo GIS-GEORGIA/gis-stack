@@ -1,6 +1,14 @@
 # Compatibility matrix
 
-"Tested" means an automated test in this repo exercises it. **No client (QGIS, OpenLayers, …) has been tested yet** and no comparison against a reference GeoServer has been run. Claims here are limited to that.
+"Tested" means a script or test in this repo exercises it. No comparison against a reference GeoServer and no OGC compliance suite has been run. Claims here are limited to that.
+
+## Clients
+
+| Client | Checked | Result |
+|---|---|---|
+| QGIS 3.44.16 and 4.4.0, headless PyQGIS WMS provider (`tests/integration/qgis_wms_check.py`, 2026-12-03) | capabilities parsing, layer extent, layer discovery, rendering in EPSG:4326, CRS:84 and EPSG:3857 including axis order (pixel checks), unknown layer, unreachable server | 14/14 on both. Not checked: the QGIS desktop dialogs by hand, identify (GetFeatureInfo is not implemented), legends (GetLegendGraphic is not implemented), printing, QGIS on Windows / macOS |
+| MapProxy of this stack as a WMS 1.3.0 source (`tests/integration/test_rustgeoserver_compose.py`) | GetMap through MapProxy | a PNG is returned; the pixels were not compared |
+| OpenLayers, ArcGIS, others | — | not tested |
 
 | Feature | Phase | Status | Evidence / notes |
 |---|---|---|---|

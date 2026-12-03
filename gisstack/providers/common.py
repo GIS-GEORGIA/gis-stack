@@ -63,6 +63,8 @@ BODY_MARKER = {"qgis_server": "Exception"}
 
 
 def urls(cfg: dict[str, Any], comp: str) -> list[str]:
+    if comp == "rustgeoserver" and not cfg["rustgeoserver"]["public"]:
+        return [f"http://127.0.0.1:{cfg['rustgeoserver']['port']}/wms?SERVICE=WMS&REQUEST=GetCapabilities"]       # this machine only
     if comp not in PUBLIC_PATH or not webserver.active(cfg["components"]):
         return []
     base = public(cfg)[0]
@@ -91,9 +93,12 @@ def checks(cfg: dict[str, Any], target: str, ids: list[str]) -> list[dict[str, A
         if "mapproxy" in ids:
             out.append({"comp": "mapproxy", "label": f"http :{MAPPROXY_PORT}", "kind": "http",
                         "url": f"http://127.0.0.1:{MAPPROXY_PORT}/demo/"})
+    if target == "compose" and "rustgeoserver" in ids and not cfg["rustgeoserver"]["public"]:
+        rp = int(cfg["rustgeoserver"]["port"])       # not published: probed on the loopback port the Compose file gives it
+        out.append({"comp": "rustgeoserver", "label": f"ready :{rp}", "kind": "http", "url": f"http://127.0.0.1:{rp}/ready"})
     if edge:
         for comp in ids:
-            if comp in PUBLIC_PATH:
+            if comp in PUBLIC_PATH and not (comp == "rustgeoserver" and not cfg["rustgeoserver"]["public"]):
                 if target == "compose":
                     # Compose: the host port of Caddy is whatever `.env` (HTTP_PORT / HTTPS_PORT) published - ask the engine, do not assume 80/443 (S-3)
                     url = f"{base}:@PORT@{PUBLIC_PATH[comp]}"

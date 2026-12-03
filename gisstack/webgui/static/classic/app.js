@@ -25,6 +25,8 @@ function addLayer(l) {
     <td><input class="l-wms" value="${esc(l.wms_layers || "")}" placeholder="workspace:layer"></td>
     <td><input class="l-url" value="${esc(l.url || "")}"></td><td><button type="button" class="x">×</button></td>`;
   tr.querySelector(".x").onclick = () => tr.remove();
+  if (l.wms_version) tr.dataset.wmsVersion = l.wms_version;      // no form field: what was loaded is sent back unchanged
+  if (l.qgis_map) tr.dataset.qgisMap = l.qgis_map;
   $("#layers").appendChild(tr);
 }
 
@@ -93,6 +95,8 @@ function collect() {
     name: tr.querySelector(".l-name").value.trim(), title: tr.querySelector(".l-title").value.trim() || tr.querySelector(".l-name").value,
     title_ka: tr.querySelector(".l-ka").value.trim(), source: tr.querySelector(".l-src").value,
     wms_layers: tr.querySelector(".l-wms").value.trim(), url: tr.querySelector(".l-url").value.trim(),
+    ...(tr.dataset.wmsVersion && tr.querySelector(".l-src").value !== "tiles" ? {wms_version: tr.dataset.wmsVersion} : {}),
+    ...(tr.dataset.qgisMap ? {qgis_map: tr.dataset.qgisMap} : {}),
   }));
   const targets = picked("target");
   const cfg = {

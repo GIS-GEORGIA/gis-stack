@@ -3,7 +3,7 @@
 # ${...} is filled in by the server from its environment; no credential is ever written here.
 server:
 {% if target == 'native' %}
-  host: {{ ('127.0.0.1' if proxy else '0.0.0.0') | yq }}
+  host: {{ (cfg.network.bind if rgs.public and not proxy else '127.0.0.1') | yq }}
   port: {{ rgs.port }}
 {% else %}
   host: "0.0.0.0"          # inside the container network only
@@ -16,6 +16,7 @@ server:
 {% endif %}
   max_image_dimension: {{ rgs.max_image_dimension }}
   request_timeout_secs: {{ rgs.request_timeout_s }}
+  max_concurrent_requests: {{ rgs.max_concurrent_requests }}
 
 sources:
 {% if rgs.layers %}

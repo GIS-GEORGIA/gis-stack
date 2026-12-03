@@ -18,7 +18,7 @@ export function configSummary(id, cfg) {
     case "postgis": return [["ვერსია", pg.version], ["ბაზა", pg.db], ["მომხმარებელი", pg.user], ["პორტი", pg.port], ["გაფართოებები", (pg.extensions || []).join(", ")], ["დაშვება გარედან", pg.remote_access ? "დიახ" : "არა"], ["max_connections", pg.max_connections]];
     case "geoserver": return [["არხი", gs.channel], ["ვერსია", gs.version], ["heap", gs.heap_mb ? gs.heap_mb + " MB" : ""], ["გაფართოებები", (gs.extensions || []).join(", ")], ["Tomcat პორტი", tc.port]];
     case "qgis_server": return [["პროექტების საქაღალდე", q.projects_dir], ["პროცესები", q.processes]];
-    case "rustgeoserver": { const r = c.rustgeoserver || {}; return [["სტატუსი", "ექსპერიმენტული"], ["პროტოკოლი", "WMS 1.3.0"], ["პორტი", r.port], ["ფენები", (r.layers || []).map((l) => l.name).join(", ")], ["სურათის მაქსიმალური ზომა", r.max_image_dimension]]; }
+    case "rustgeoserver": { const r = c.rustgeoserver || {}; return [["სტატუსი", "ექსპერიმენტული"], ["პროტოკოლი", "WMS 1.3.0"], ["პორტი", r.port], ["ხელმისაწვდომობა", r.public ? "გამოქვეყნებულია (ავტორიზაციის გარეშე)" : "მხოლოდ ამ მანქანიდან"], ["ფენები", (r.layers || []).map((l) => l.name).join(", ")], ["სურათის მაქსიმალური ზომა", r.max_image_dimension]]; }
     case "mapproxy": return [["გრიდები", (mp.grids || []).join(", ")], ["ქეშის ტიპი", mp.cache_type], ["ფორმატი", mp.format], ["ფენები", (mp.layers || []).map((l) => l.name).join(", ")], ["workers", mp.workers], ["demo", mp.demo ? "ჩართულია" : "გამორთულია"]];
     case "webmap": return [["სათაური", wm.title_ka], ["Title", wm.title_en], ["ბაზისური რუკა", wm.basemap], ["ცენტრი", (wm.center || []).join(", ")], ["მასშტაბი", wm.zoom]];
     default: return [];

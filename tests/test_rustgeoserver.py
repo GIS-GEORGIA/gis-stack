@@ -1,7 +1,6 @@
 """RustGeoServer as an optional, experimental component: off by default, and when on, deployed and managed like every other program."""
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +16,9 @@ from gisstack.providers import common
 PW = "Rgs-Test_pass1"
 LAYER = {"name": "public:roads", "title": "Roads", "table": "public.roads", "geometry_column": "geom", "srid": 4326, "stroke": "#d95f02", "stroke_width": 2}
 IMAGE = "registry.example.org/rustgeoserver:0.1.0"
+
+
+PUBLIC = {"public": True}
 
 
 def cfg(target="compose", layers=(LAYER,), enabled=True, **over):
@@ -91,7 +93,7 @@ class ComposeTests(Bundle):
         return out, yaml.safe_load(self.text(out, "compose/docker-compose.yml"))
 
     def test_service_is_internal_hardened_and_reuses_postgis(self):
-        out, doc = self.doc(cfg())
+        out, doc = self.doc(cfg(rustgeoserver=PUBLIC))
         svc = doc["services"]["rustgeoserver"]
         self.assertNotIn("ports", svc)                                                   # reachable only through the web server
         self.assertEqual(svc["depends_on"], {"postgis": {"condition": "service_healthy"}})
@@ -119,8 +121,18 @@ class ComposeTests(Bundle):
         json.loads(self.text(out, "compose/rustgeoserver/config/data/demo.geojson"))
 
     def test_published_port_only_without_a_web_server(self):
-        _, doc = self.doc(cfg(web_server="external"))
-        self.assertEqual(doc["services"]["rustgeoserver"]["ports"], ["127.0.0.1:8090:8080"])
+        _, doc = self.doc(cfg(web_server="external", rustgeoserver=PUBLIC, network={"bind": "0.0.0.0"}))
+        self.assertEqual(doc["services"]["rustgeoserver"]["ports"], ["0.0.0.0:8090:8080"])
+
+    def test_not_published_unless_asked(self):
+        for web in ("caddy", "nginx", "external"):                                       # no authentication: loopback only by default
+            out, doc = self.doc(cfg(web_server=web, network={"bind": "0.0.0.0"}))
+            self.assertEqual(doc["services"]["rustgeoserver"]["ports"], ["127.0.0.1:8090:8080"], web)
+            for rel in ("compose/caddy/Caddyfile", "compose/nginx/site.inc", "compose/nginx/upstreams.inc"):
+                if (out / rel).is_file():
+                    self.assertNotIn("rustgeoserver", self.text(out, rel), (web, rel))
+        self.assertTrue(any("rustgeoserver.public" in w for w in cfg(rustgeoserver=PUBLIC)["_meta"]["warnings"]))
+        self.assertFalse(any("rustgeoserver.public" in w for w in cfg()["_meta"]["warnings"]))
 
     def test_configuration_change_recreates_the_container(self):
         _, a = self.doc(cfg())
@@ -139,12 +151,12 @@ class ComposeTests(Bundle):
 
 class ProxyTests(Bundle):
     def test_caddy_route(self):
-        text = self.text(self.bundle(cfg()), "compose/caddy/Caddyfile")
+        text = self.text(self.bundle(cfg(rustgeoserver=PUBLIC)), "compose/caddy/Caddyfile")
         self.assertIn("handle_path /rustgeoserver/*", text)
         self.assertIn("reverse_proxy rustgeoserver:8080", text)
 
     def test_nginx_route(self):
-        out = self.bundle(cfg(web_server="nginx"))
+        out = self.bundle(cfg(web_server="nginx", rustgeoserver=PUBLIC))
         self.assertIn("include route-rustgeoserver.inc;", self.text(out, "compose/nginx/site.inc"))
         self.assertIn("server rustgeoserver:8080 resolve;", self.text(out, "compose/nginx/upstreams.inc"))
         route = self.text(out, "compose/nginx/route-rustgeoserver.inc")
@@ -152,36 +164,101 @@ class ProxyTests(Bundle):
         self.assertIn("proxy_pass http://gs_rustgeoserver/;", route)
 
     def test_existing_routes_stay(self):
-        text = self.text(self.bundle(cfg()), "compose/caddy/Caddyfile")
+        text = self.text(self.bundle(cfg(rustgeoserver=PUBLIC)), "compose/caddy/Caddyfile")
         for route in ("handle /geoserver*", "handle_path /mapproxy/*"):
             self.assertIn(route, text)
 
 
 class NativeTests(Bundle):
     def test_install_unit_and_loopback(self):
-        out = self.bundle(cfg("native"))
+        out = self.bundle(cfg("native", rustgeoserver=PUBLIC))
         script = self.text(out, "native/install.sh")
         self.assertIn(" rustgeoserver mapproxy", script.split('ALL_STEPS="')[1].split('"')[0])
-        for needle in ("step_rustgeoserver()", "--locked", "--check", "rustgeoserver.previous"):
+        for needle in ("step_rustgeoserver()", "--locked", "--check", "rustgeoserver.previous", "config/rustgeoserver/role.sql"):
             self.assertIn(needle, script)
         self.assertNotIn(PW, script)
         conf = yaml.safe_load(self.text(out, "native/config/rustgeoserver/rustgeoserver.yaml"))
         self.assertEqual((conf["server"]["host"], conf["server"]["port"]), ("127.0.0.1", 8090))
         self.assertEqual(conf["server"]["public_url"], "https://gis.example.ge/rustgeoserver")
-        self.assertIn("User=rustgeoserver", self.text(out, "native/systemd/gisstack-rustgeoserver.service"))
+        self.assertEqual(conf["server"]["max_concurrent_requests"], 16)
+        unit = self.text(out, "native/systemd/gisstack-rustgeoserver.service")
+        for needle in ("User=rustgeoserver", "CapabilityBoundingSet=", "ProtectSystem=strict"):
+            self.assertIn(needle, unit)
         self.assertIn("rm_unit gisstack-rustgeoserver", self.text(out, "native/uninstall.sh"))
         self.assertIn("handle_path /rustgeoserver/*", self.text(out, "native/config/Caddyfile"))
 
-    @unittest.skipUnless(shutil.which("bash") and shutil.which("awk") and os.name == "posix", "needs a POSIX shell")
-    def test_postgres_password_rotation_rewrites_the_database_url(self):
-        script = rotation.script("postgres")
-        block = script[script.index('RGS_ENV="'):script.index('echo "ROTATED=postgres"')]
-        with tempfile.TemporaryDirectory() as td:
-            env = Path(td) / "rgs.env"
-            env.write_text("DATABASE_URL=postgres://gis:Old-pass_123@127.0.0.1:5432/gis\n")
-            subprocess.run(["bash", "-c", "set -eu\nsystemctl() { :; }\n" + block], check=True,
-                           env={**os.environ, "NEWPW": "New.pass-456", "GS_RGS_ENV": str(env)})
-            self.assertEqual(env.read_text(), "DATABASE_URL=postgres://gis:New.pass-456@127.0.0.1:5432/gis\n")
+    def test_without_a_web_server_it_listens_on_every_interface_only_when_published(self):
+        for public, host in ((False, "127.0.0.1"), (True, "0.0.0.0")):
+            out = self.bundle(cfg("native", web_server="external", network={"bind": "0.0.0.0"}, rustgeoserver={"public": public}))
+            self.assertEqual(yaml.safe_load(self.text(out, "native/config/rustgeoserver/rustgeoserver.yaml"))["server"]["host"], host)
+
+
+class DatabaseRoleTests(Bundle):
+    """RustGeoServer never connects as the stack's database user."""
+
+    def test_its_own_password_and_role_in_every_target(self):
+        c = cfg("compose", targets=["native", "compose", "k8s"], k8s={"rustgeoserver_image": IMAGE})
+        pw = c["rustgeoserver"]["db_password"]
+        self.assertTrue(pw)
+        self.assertNotEqual(pw, c["postgres"]["password"])
+        out = self.bundle(c)
+        for rel in ("compose/rustgeoserver/role.sql", "native/config/rustgeoserver/role.sql", "k8s/rustgeoserver-db/role.sql"):
+            sql = self.text(out, rel)
+            self.assertIn('GRANT SELECT ON TABLE "public"."roads" TO "gisstack_rgs";', sql)
+            self.assertIn("NOSUPERUSER NOCREATEDB NOCREATEROLE", sql)
+            self.assertIn("was not created by gis-stack", sql)
+            self.assertNotIn(pw, sql)
+            for clause in ('ROLE "%s"', 'TO "%s"', 'FROM "%s"'):                          # the existing user's permissions are not touched
+                self.assertNotIn(clause % c["postgres"]["user"], sql)
+        compose = self.text(out, "compose/docker-compose.yml")
+        self.assertIn("postgres://gisstack_rgs:${RGS_DB_PASSWORD}@postgis", compose)
+        self.assertIn(f"RGS_DB_PASSWORD={pw}", self.text(out, "compose/.env"))
+        for rel in ("compose/docker-compose.yml", "compose/up.sh", "k8s/apply.sh", "k8s/rustgeoserver.yaml", "native/install.sh"):
+            self.assertNotIn(pw, self.text(out, rel), rel)
+        self.assertIn("rgs_db_role", self.text(out, "compose/up.sh"))
+        self.assertIn("rgs_db_role", self.text(out, "k8s/apply.sh"))
+
+    def test_no_role_without_layers(self):
+        out = self.bundle(cfg(layers=[]))
+        self.assertFalse((out / "compose/rustgeoserver/role.sql").exists())
+        self.assertNotIn("rgs_db_role", self.text(out, "compose/up.sh"))
+        self.assertNotIn("RGS_DB_PASSWORD", self.text(out, "compose/.env"))
+
+    def test_the_role_cannot_be_the_stack_or_admin_user(self):
+        for bad in ("postgres", cfg()["postgres"]["user"], 'x"; DROP ROLE y', "Upper"):
+            with self.subTest(bad=bad), self.assertRaises(ConfigError):
+                cfg(rustgeoserver={"db_user": bad})
+
+    def test_rotating_the_postgres_password_leaves_the_service_alone(self):
+        self.assertNotIn("rustgeoserver", rotation.script("postgres").lower())
+
+
+class MapProxyWmsVersionTests(Bundle):
+    def sources(self, **layer):
+        c = config.resolve({"targets": ["compose"], "components": {"mapproxy": True},
+                            "mapproxy": {"layers": [{"name": "r", "title": "R", "source": "wms", "wms_layers": "public:roads",
+                                                     "url": "http://rustgeoserver:8080/wms", **layer}]}})
+        return yaml.safe_load(self.text(self.bundle(c), "compose/mapproxy/mapproxy.yaml"))["sources"]["r_src"]
+
+    def test_existing_configurations_keep_mapproxy_s_default(self):
+        self.assertNotIn("wms_opts", self.sources())
+        self.assertNotIn("wms_opts", self.sources(wms_version=""))
+
+    def test_a_version_is_written_for_wms_sources(self):
+        for source in ("wms", "geoserver", "qgis"):
+            self.assertEqual(self.sources(source=source, wms_version="1.3.0")["wms_opts"], {"version": "1.3.0"}, source)
+        self.assertEqual(self.sources(wms_version="1.1.1")["wms_opts"], {"version": "1.1.1"})
+
+    def test_other_versions_and_tile_sources_are_refused(self):
+        for over in ({"wms_version": "1.4.0"}, {"wms_version": "1.3.0'\nx: y"}, {"source": "tiles", "url": "https://t/{z}/{x}/{y}.png", "wms_version": "1.3.0"}):
+            with self.subTest(over=over), self.assertRaises(ConfigError):
+                self.sources(**over)
+
+    def test_the_desktop_text_form_keeps_it(self):
+        from gisstack import desktop
+        layers = desktop.parse_layers("r | R |  | wms | public:roads | http://x/wms | 1.3.0\nold | O |  | geoserver | a:b | ")
+        self.assertEqual([x.get("wms_version") for x in layers], ["1.3.0", None])
+        self.assertEqual(desktop.parse_layers(desktop.layers_to_text(layers)), layers)
 
 
 class KubernetesTests(Bundle):
@@ -192,6 +269,9 @@ class KubernetesTests(Bundle):
         ctr = dep["spec"]["template"]["spec"]["containers"][0]
         self.assertEqual(ctr["image"], IMAGE)
         self.assertEqual(ctr["readinessProbe"]["httpGet"]["path"], "/ready")
+        sc = ctr["securityContext"]
+        self.assertEqual((sc["runAsNonRoot"], sc["readOnlyRootFilesystem"], sc["capabilities"]), (True, True, {"drop": ["ALL"]}))
+        self.assertFalse(dep["spec"]["template"]["spec"]["automountServiceAccountToken"])
         self.assertNotIn(PW, self.text(out, "k8s/rustgeoserver.yaml"))
         kust = yaml.safe_load(self.text(out, "k8s/kustomization.yaml"))
         self.assertIn("rustgeoserver.yaml", kust["resources"])
@@ -208,7 +288,12 @@ class ManagementTests(unittest.TestCase):
             self.assertIn("rustgeoserver", ops.logs_script(c, target, "rustgeoserver", 20, False))
 
     def test_health_checks_and_url(self):
-        c = cfg("native")
+        for public, labels in ((False, ["ready :8090"]), (True, ["public"])):             # a private service is still health-checked
+            self.assertEqual([x["label"] for x in common.checks(cfg(rustgeoserver={"public": public}), "compose", ["rustgeoserver"])], labels)
+        local = cfg("native")
+        self.assertEqual({x["label"] for x in common.checks(local, "native", ["rustgeoserver"])}, {"ready :8090"})     # not probed through the web server
+        self.assertEqual(common.urls(local, "rustgeoserver"), ["http://127.0.0.1:8090/wms?SERVICE=WMS&REQUEST=GetCapabilities"])
+        c = cfg("native", rustgeoserver=PUBLIC)
         labels = {(x["comp"], x["label"]) for x in common.checks(c, "native", ["rustgeoserver"])}
         self.assertEqual(labels, {("rustgeoserver", "ready :8090"), ("rustgeoserver", "public")})
         self.assertEqual(common.urls(c, "rustgeoserver"), ["https://gis.example.ge/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities"])

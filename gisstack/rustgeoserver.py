@@ -58,7 +58,8 @@ def layers(section: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for i, raw in enumerate(section.get("layers") or []):
         style = {k: raw[k] for k in ("fill", "stroke", "stroke_width", "point_radius") if raw.get(k) not in (None, "")}
-        out.append({"name": raw["name"], "title": raw.get("title") or raw["name"], "table": raw["table"],
+        schema, _, relation = raw["table"].rpartition(".")
+        out.append({"name": raw["name"], "title": raw.get("title") or raw["name"], "table": raw["table"], "schema": schema, "relation": relation,
                     "geometry_column": raw.get("geometry_column") or "geom", "srid": raw.get("srid") or 4326,
                     "max_features": raw.get("max_features") or 100000, "style_name": f"layer{i + 1}" if style else "default", "style": style})
     return out

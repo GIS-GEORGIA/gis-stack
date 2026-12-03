@@ -6,8 +6,11 @@
 ## [Unreleased]
 
 ### RustGeoServer — ახალი არასავალდებულო, ექსპერიმენტული სერვისი ([docs/RUSTGEOSERVER.md](docs/RUSTGEOSERVER.md))
+- **ნაგულისხმევად არ ქვეყნდება** (`rustgeoserver.public: false`): ავტორიზაცია არ აქვს, ამიტომ ხელმისაწვდომია მხოლოდ ამ მანქანიდან / სტეკის ქსელიდან.
+- PostGIS-თან **საკუთარი read-only როლით** (`gisstack_rgs`) უკავშირდება, `SELECT` მხოლოდ ფენების ცხრილებზე; სტეკის მომხმარებელი არ იცვლება.
+- MapProxy-ის WMS წყაროს ახალი პარამეტრი `wms_version` (`1.1.1` | `1.3.0`); მის გარეშე გენერირებული ფაილი უცვლელია.
 - Rust workspace რეპოზიტორიაში (`rustgeoserver/`) და კომპონენტი `rustgeoserver` (ნაგულისხმევად გამორთული): მხოლოდ WMS 1.3.0 `GetCapabilities` / `GetMap` (PNG) სტეკის PostGIS-იდან. GeoServer-ს და QGIS Server-ს არ ცვლის; ავტორიზაცია არ აქვს.
-- მარშრუტი `/rustgeoserver/` Caddy-სა და Nginx-ზე; Compose/Podman (წყაროდან აგება), native (systemd, საჭიროა cargo 1.89+), Kubernetes (საჭიროა `k8s.rustgeoserver_image`); status / start / stop / logs / clean როგორც სხვა პროგრამებს.
+- მარშრუტი `/rustgeoserver/` Caddy-სა და Nginx-ზე (მხოლოდ `rustgeoserver.public: true`-ზე); Compose/Podman (წყაროდან აგება), native (systemd, საჭიროა cargo 1.89+), Kubernetes (საჭიროა `k8s.rustgeoserver_image`); status / start / stop / logs / clean როგორც სხვა პროგრამებს.
 - არსებული ინსტალაციები უცვლელია: გამორთულ კომპონენტთან Compose ფაილი, Caddyfile, Nginx site, `install.sh` და Kubernetes მანიფესტები ბაიტობრივად იგივეა.
 
 ### Web სერვერის არჩევანი: Caddy, Nginx ან გარე proxy ([docs/WEB-SERVERS.md](docs/WEB-SERVERS.md))

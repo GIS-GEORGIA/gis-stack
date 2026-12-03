@@ -49,7 +49,7 @@ http://{{ domain }} {
 		}
 	}
 {% endif %}
-{% if c.rustgeoserver %}
+{% if c.rustgeoserver and rgs.public %}
 
 	# RustGeoServer (experimental): /rustgeoserver/wms, /rustgeoserver/health, /rustgeoserver/ready
 	handle_path /rustgeoserver/* {
