@@ -100,6 +100,11 @@ Kubernetes-ზე მთელი სტეკის გასუფთავე
 
 `web_server`: **Caddy** (ნაგულისხმევი), **Nginx** ან **external** (შენი proxy). გადართვა: `gisstack web-server select nginx -c stack.json --apply`. დეტალები: [docs/WEB-SERVERS.md](docs/WEB-SERVERS.md).
 
+## RustGeoServer (ექსპერიმენტული) / experimental
+
+არასავალდებულო, ნაგულისხმევად გამორთული Rust რუკის სერვერი ([`rustgeoserver/`](rustgeoserver/)): მხოლოდ WMS 1.3.0 `GetCapabilities` და `GetMap` PostGIS-იდან, `/rustgeoserver/wms` მისამართზე. **არ ცვლის** GeoServer-ს და QGIS Server-ს, ავტორიზაცია არ აქვს.
+Optional and off by default; WMS 1.3.0 only; not a GeoServer replacement. Details: [docs/RUSTGEOSERVER.md](docs/RUSTGEOSERVER.md). რეპოზიტორიის რუკა / repository map: [docs/REPOSITORY.md](docs/REPOSITORY.md).
+
 ## რას აგენერირებს (`bundle/`)
 
 ```

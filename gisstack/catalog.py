@@ -71,6 +71,14 @@ COMPONENTS = [
         "requires": [],
     },
     {
+        "id": "rustgeoserver",
+        "ka": "RustGeoServer (ექსპერიმენტული)",
+        "en": "RustGeoServer (Experimental)",
+        "desc_ka": "ექსპერიმენტული Rust სერვერი: მხოლოდ WMS 1.3.0 (GetCapabilities, GetMap PNG) PostGIS-იდან; GeoServer-ს არ ცვლის",
+        "default": False,
+        "requires": [],
+    },
+    {
         "id": "mapproxy",
         "ka": "MapProxy",
         "en": "MapProxy",

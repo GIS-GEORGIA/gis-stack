@@ -1,0 +1,5 @@
+# RustGeoServer (experimental): /rustgeoserver/wms, /rustgeoserver/health, /rustgeoserver/ready
+location /rustgeoserver/ {
+    include proxy.inc;
+    proxy_pass http://gs_rustgeoserver/;
+}

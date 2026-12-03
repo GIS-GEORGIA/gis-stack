@@ -71,6 +71,9 @@ case "${1:-apply}" in
 {% if c.geoserver %}
     kubectl -n "$NS" rollout status deployment/geoserver --timeout=600s
 {% endif %}
+{% if c.rustgeoserver %}
+    kubectl -n "$NS" rollout status deployment/rustgeoserver --timeout=300s
+{% endif %}
 {% if c.mapproxy %}
     kubectl -n "$NS" rollout status deployment/mapproxy --timeout=300s
 {% endif %}
@@ -128,6 +131,7 @@ case "${1:-apply}" in
           nginx)     pvc=nginx-state ;;
           qgis)      pvc=qgis-projects ;;
           tomcat)    pvc="" ;;
+          rustgeoserver) pvc="" ;;
           *) echo "unknown component: $c"; continue ;;
         esac
         if [ "$c" != postgis ]; then kubectl -n "$NS" delete "deployment/$c" "service/$c" --ignore-not-found; fi

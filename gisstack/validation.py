@@ -183,6 +183,37 @@ def _layer(v: Any) -> tuple[Any, str | None]:
     return out, None
 
 
+RGS_LAYER_KEYS = {"name", "title", "table", "geometry_column", "srid", "fill", "stroke", "stroke_width", "point_radius", "max_features"}
+_RGS_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,60}(:[A-Za-z][A-Za-z0-9_]{0,60})?\Z")
+_SQL_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
+_SQL_TABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}(\.[A-Za-z_][A-Za-z0-9_]{0,62})?\Z")
+_COLOR = re.compile(r"^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\Z")
+_NO_DOLLAR = re.compile(r"^[^$]*\Z")      # the server expands ${VAR} inside its configuration: a title must never be able to name a secret
+
+
+def _rgs_layer(v: Any) -> tuple[Any, str | None]:
+    if not isinstance(v, dict):
+        return v, "must be an object"
+    out = dict(v)
+    for k in ("name", "table"):
+        if not out.get(k):
+            return v, f"{k} is required"
+    checks: dict[str, Check] = {
+        "name": _text(121, _RGS_NAME, empty=False), "title": _text(200, _NO_DOLLAR),
+        "table": _text(127, _SQL_TABLE, empty=False), "geometry_column": _text(63, _SQL_IDENT),
+        "srid": _int(1, 65535), "max_features": _int(1, 1000000),
+        "fill": _text(9, _COLOR), "stroke": _text(9, _COLOR),
+        "stroke_width": _float(0, 100), "point_radius": _float(0, 200),
+    }
+    for k, c in checks.items():
+        if k in out:
+            nv, err = c(out[k])
+            if err:
+                return v, f"{k} {err}"
+            out[k] = nv
+    return out, None
+
+
 def _bind(v: Any) -> tuple[Any, str | None]:
     if not isinstance(v, str) or _CTRL.search(v) or len(v) > 45:
         return v, "must be an IP address such as 127.0.0.1 (this machine only) or 0.0.0.0 (every interface)"
@@ -207,7 +238,7 @@ def _cpus(v: Any) -> tuple[Any, str | None]:
     return nv, err
 
 
-LIMITED = ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy", "nginx")
+LIMITED = ("postgis", "geoserver", "tomcat", "qgis", "rustgeoserver", "mapproxy", "caddy", "nginx")
 JVM_OVERHEAD_MB = 256      # metaspace, thread stacks, direct buffers: a JVM needs more than -Xmx
 
 
@@ -231,6 +262,8 @@ def schema(basemaps: list[str]) -> dict[str, Check]:
         "geoserver.version": lambda v: (v, None) if v == "" else t(40, _VERSION)(v),
         "geoserver.image": lambda v: (v, None) if v == "" else t(300, _IMAGE)(v),
         "qgis.projects_dir": _path, "qgis.processes": _int(1, 64),
+        "rustgeoserver.port": _int(1, 65535), "rustgeoserver.max_image_dimension": _int(1, 16384),
+        "rustgeoserver.request_timeout_s": _int(1, 3600), "rustgeoserver.layers": _list_of(_rgs_layer, 200),
         "mapproxy.meta_size": _pair(_int(1, 32), _int(1, 32)), "mapproxy.meta_buffer": _int(0, 1024),
         "mapproxy.concurrent_tile_creators": _int(1, 64), "mapproxy.workers": _int(1, 64),
         "mapproxy.demo": _bool, "mapproxy.upstream_basemap": _enum("none", "osm"),
@@ -248,6 +281,7 @@ def schema(basemaps: list[str]) -> dict[str, Check]:
         "k8s.service_type": _enum("LoadBalancer", "NodePort", "ClusterIP"),
         "k8s.postgis_image": lambda v: (v, None) if v == "" else t(300, _IMAGE)(v),
         "k8s.mapproxy_image": lambda v: (v, None) if v == "" else t(300, _IMAGE)(v),
+        "k8s.rustgeoserver_image": lambda v: (v, None) if v == "" else t(300, _IMAGE)(v),
     }
 
 
@@ -269,7 +303,7 @@ def _set(d: dict[str, Any], path: str, value: Any) -> None:
 
 # List settings whose elements the rest of the code uses as text / as objects: a hand-written file with another element type is a clear error, not a traceback.
 TEXT_LISTS = frozenset({"targets", "postgres.extensions", "geoserver.extensions", "mapproxy.grids"})
-OBJECT_LISTS = frozenset({"mapproxy.layers"})
+OBJECT_LISTS = frozenset({"mapproxy.layers", "rustgeoserver.layers"})
 
 
 def check_shape(cfg: Any, template: dict[str, Any], path: str = "") -> list[str]:
@@ -352,6 +386,11 @@ def validate(cfg: dict[str, Any], template: dict[str, Any], basemaps: list[str],
             for k in layer:
                 if k not in LAYER_KEYS:
                     errors.append(f"mapproxy.layers[{i + 1}].{k}: unknown key")
+    for i, layer in enumerate(cfg.get("rustgeoserver", {}).get("layers", [])):
+        if isinstance(layer, dict):
+            for k in layer:
+                if k not in RGS_LAYER_KEYS:
+                    errors.append(f"rustgeoserver.layers[{i + 1}].{k}: unknown key")
     warnings: list[str] = []
     unknown = unknown_keys(cfg, template)
     if unknown:

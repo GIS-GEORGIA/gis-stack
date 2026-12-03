@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### RustGeoServer — ახალი არასავალდებულო, ექსპერიმენტული სერვისი ([docs/RUSTGEOSERVER.md](docs/RUSTGEOSERVER.md))
+- Rust workspace რეპოზიტორიაში (`rustgeoserver/`) და კომპონენტი `rustgeoserver` (ნაგულისხმევად გამორთული): მხოლოდ WMS 1.3.0 `GetCapabilities` / `GetMap` (PNG) სტეკის PostGIS-იდან. GeoServer-ს და QGIS Server-ს არ ცვლის; ავტორიზაცია არ აქვს.
+- მარშრუტი `/rustgeoserver/` Caddy-სა და Nginx-ზე; Compose/Podman (წყაროდან აგება), native (systemd, საჭიროა cargo 1.89+), Kubernetes (საჭიროა `k8s.rustgeoserver_image`); status / start / stop / logs / clean როგორც სხვა პროგრამებს.
+- არსებული ინსტალაციები უცვლელია: გამორთულ კომპონენტთან Compose ფაილი, Caddyfile, Nginx site, `install.sh` და Kubernetes მანიფესტები ბაიტობრივად იგივეა.
+
 ### Web სერვერის არჩევანი: Caddy, Nginx ან გარე proxy ([docs/WEB-SERVERS.md](docs/WEB-SERVERS.md))
 - ახალი პარამეტრი `web_server: caddy | nginx | external` და კომპონენტი `nginx` native, Compose/Podman და Kubernetes სამიზნეებზე. ძველი კონფიგურაციები უცვლელად მუშაობს; `schema_version` 3.
 - უსაფრთხო გადართვა: ახალი სერვერი ჯერ მოწმდება, პორტები მხოლოდ შემდეგ იცვლის მფლობელს, ჩავარდნისას ძველი ბრუნდება; ძველის ფაილები და სერტიფიკატები რჩება.

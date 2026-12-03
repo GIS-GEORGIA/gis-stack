@@ -803,6 +803,23 @@ EN.update({
 })
 
 # keys were extracted from source text where a newline is written \n; at run time it is a real newline
+# RustGeoServer (experimental optional component)
+EN.update({
+    "RustGeoServer (ექსპერიმენტული)": "RustGeoServer (Experimental)",
+    "ექსპერიმენტული Rust სერვერი: მხოლოდ WMS 1.3.0 (GetCapabilities, GetMap PNG) PostGIS-იდან; GeoServer-ს არ ცვლის": "Experimental Rust server: WMS 1.3.0 only (GetCapabilities, GetMap PNG) from PostGIS; does not replace GeoServer",
+    "RustGeoServer ექსპერიმენტულია: მხოლოდ WMS 1.3.0, ავტორიზაციის გარეშე; GeoServer-ს და QGIS Server-ს არ ცვლის": "RustGeoServer is experimental: WMS 1.3.0 only, no authentication; it does not replace GeoServer or QGIS Server",
+    "k8s.rustgeoserver_image: Kubernetes-ზე RustGeoServer-ს მზა image სჭირდება (ააგე ბანდლის k8s/rustgeoserver-image-დან)": "k8s.rustgeoserver_image: on Kubernetes RustGeoServer needs a prebuilt image (build it from the bundle's k8s/rustgeoserver-image)",
+    "rustgeoserver.layers: PostGIS ფენებს postgis კომპონენტი სჭირდება": "rustgeoserver.layers: PostGIS layers need the postgis component",
+    "rustgeoserver.layers: ფენის სახელები არ უნდა მეორდებოდეს": "rustgeoserver.layers: layer names must not repeat",
+    "მხოლოდ WMS 1.3.0 PostGIS-იდან, ავტორიზაციის გარეშე. ფენები იწერება კონფიგურაციის ფაილში: rustgeoserver.layers (docs/RUSTGEOSERVER.md).": "WMS 1.3.0 from PostGIS only, without authentication. Layers are written in the configuration file: rustgeoserver.layers (docs/RUSTGEOSERVER.md).",
+    "RustGeoServer პორტი (ექსპერიმენტული)": "RustGeoServer port (experimental)",
+    "ექსპერიმენტული": "experimental",
+    "პროტოკოლი": "protocol",
+    "სურათის მაქსიმალური ზომა": "maximum image size",
+    "RustGeoServer-ის წყარო კოდი ვერ მოიძებნა: ხელახლა დააყენე gisstack": "RustGeoServer sources not found: reinstall gisstack",
+    "RustGeoServer: ვერსია ვერ წავიკითხე Cargo.toml-იდან": "RustGeoServer: could not read the version from Cargo.toml",
+})
+
 EN = {k.replace("\\n", "\n").strip(): v.replace("\\n", "\n").strip() for k, v in EN.items()}
 
 

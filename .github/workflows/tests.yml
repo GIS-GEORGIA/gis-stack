@@ -38,7 +38,8 @@ jobs:
       - name: Render a bundle for every target (all components on)
         run: |
           cat > /tmp/all.json <<'JSON'
-          {"targets": ["native", "compose", "k8s"], "components": {"geoserver": true, "tomcat": true, "qgis_server": true, "mapproxy": true, "caddy": true, "webmap": true}}
+          {"targets": ["native", "compose", "k8s"], "components": {"geoserver": true, "tomcat": true, "qgis_server": true, "rustgeoserver": true, "mapproxy": true, "caddy": true, "webmap": true},
+           "k8s": {"rustgeoserver_image": "registry.example.org/rustgeoserver:0.1.0"}}
           JSON
           python3 -m gisstack generate -c /tmp/all.json -o /tmp/bundle
       - name: shellcheck (repository scripts and rendered scripts)
@@ -71,7 +72,7 @@ jobs:
         run: |
           docker run --rm -v /tmp/bundle/k8s:/k8s:ro ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -summary -ignore-missing-schemas \
-            /k8s/namespace.yaml /k8s/secret.yaml /k8s/postgis.yaml /k8s/geoserver.yaml /k8s/mapproxy.yaml /k8s/caddy.yaml /k8s/tomcat.yaml /k8s/qgis.yaml
+            /k8s/namespace.yaml /k8s/secret.yaml /k8s/postgis.yaml /k8s/geoserver.yaml /k8s/mapproxy.yaml /k8s/caddy.yaml /k8s/tomcat.yaml /k8s/qgis.yaml /k8s/rustgeoserver.yaml
 
   test:
     name: tests (Python ${{ matrix.python }})

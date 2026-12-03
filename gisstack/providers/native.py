@@ -25,7 +25,7 @@ def _proxy_name(cfg: dict[str, Any]) -> str:
 
 def units(cfg: dict[str, Any]) -> dict[str, list[str]]:
     return {"postgis": ["$PGU"], "tomcat": ["gisstack-tomcat.service"], "geoserver": ["gisstack-tomcat.service"],
-            "qgis_server": ["gisstack-qgis.socket", "gisstack-qgis.service"],
+            "qgis_server": ["gisstack-qgis.socket", "gisstack-qgis.service"], "rustgeoserver": ["gisstack-rustgeoserver.service"],
             "mapproxy": ["gisstack-mapproxy.service"], "caddy": ["caddy.service"], "nginx": ["gisstack-nginx.service"], "webmap": []}
 
 
@@ -36,7 +36,7 @@ def status_script(cfg: dict[str, Any], checks: list[dict[str, Any]]) -> str:
         'ActiveEnterTimestamp,NRestarts,Listen "$2" 2>&1; }',
         'show postgis "$PGU"', "show tomcat gisstack-tomcat.service", "show qgis_server gisstack-qgis.service",
         "show qgis_socket gisstack-qgis.socket", "show mapproxy gisstack-mapproxy.service", "show caddy caddy.service",
-        "show nginx gisstack-nginx.service",
+        "show nginx gisstack-nginx.service", "show rustgeoserver gisstack-rustgeoserver.service",
     ])
     return (head + shows + '\necho "@@ss"; ss -Hltn 2>&1\n'
             'echo "@@file webmap $([ -f /var/www/gisstack/webmap/index.html ] && echo present || echo absent)"\n'
@@ -102,9 +102,10 @@ def _listening(ss: list[str], ports: list[int]) -> list[str]:
 def rows(cfg: dict[str, Any], ids: list[str], parsed: dict[str, Any], checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ports = {"postgis": [int(cfg["postgres"]["port"])], "tomcat": [int(cfg["tomcat"]["port"])],
              "geoserver": [int(cfg["tomcat"]["port"])], "qgis_server": [QGIS_PORT],
+             "rustgeoserver": [int(cfg["rustgeoserver"]["port"])],
              "mapproxy": [MAPPROXY_PORT], "caddy": [80, 443], "nginx": [80, 443], "webmap": []}
     unit_key = {"postgis": "postgis", "tomcat": "tomcat", "geoserver": "tomcat", "qgis_server": "qgis_server",
-                "mapproxy": "mapproxy", "caddy": "caddy", "nginx": "nginx"}
+                "rustgeoserver": "rustgeoserver", "mapproxy": "mapproxy", "caddy": "caddy", "nginx": "nginx"}
     rows = []
     for comp in ids:
         r = common.row(cfg, comp)
@@ -166,7 +167,7 @@ def logs_script(cfg: dict[str, Any], comp: str, n: int, follow: bool) -> str:
     if comp == "webmap":
         comp = webserver.active(cfg.get("components") or {}) or "caddy"
     unit = {"postgis": "$PGU", "tomcat": "gisstack-tomcat", "geoserver": "gisstack-tomcat",
-            "qgis_server": "gisstack-qgis", "mapproxy": "gisstack-mapproxy", "caddy": "caddy", "nginx": "gisstack-nginx"}[comp]
+            "qgis_server": "gisstack-qgis", "rustgeoserver": "gisstack-rustgeoserver", "mapproxy": "gisstack-mapproxy", "caddy": "caddy", "nginx": "gisstack-nginx"}[comp]
     s = _PG_HEAD.replace("@V@", str(cfg["postgres"]["version"]))
     extra = ""
     if comp == "postgis":

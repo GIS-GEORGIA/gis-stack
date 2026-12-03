@@ -1,0 +1,11 @@
+[package]
+name = "rgs-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+geo-types.workspace = true
+rgs-core.workspace = true
+thiserror.workspace = true
+tiny-skia.workspace = true

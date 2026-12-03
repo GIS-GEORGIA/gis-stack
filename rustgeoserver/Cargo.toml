@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/data", "crates/render", "crates/server", "apps/rustgeoserver"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+deadpool-postgres = "0.15"
+geo-types = "0.7"
+geozero = { version = "0.15", default-features = false, features = ["with-wkb", "with-geo", "with-geojson"] }
+http-body-util = "0.1"
+proj4rs = { version = "0.3", features = ["crs-definitions"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+thiserror = "2"
+tiny-skia = "0.12"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tokio-postgres = "0.7"
+tower = { version = "0.5", features = ["util", "limit", "timeout"] }
+tower-http = { version = "0.7", features = ["trace", "limit", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+rgs-core = { path = "crates/core" }
+rgs-data = { path = "crates/data" }
+rgs-render = { path = "crates/render" }
+rgs-server = { path = "crates/server" }

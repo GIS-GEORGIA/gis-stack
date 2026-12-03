@@ -89,7 +89,7 @@ def default_config() -> dict[str, Any]:
         "nginx": {"cert_file": "", "key_file": "", "tls_secret": "", "proxy_timeout_s": 300, "max_body_mb": 1024},
         "security": {"harden_containers": True},   # drop all capabilities / no privilege gain for the generated containers (gisstack/hardening.py); false = off
         # Optional CPU / memory limits per container (0 = no limit; they depend on the machine, so nothing is limited by default). Compose / Podman: mem_limit + cpus; Kubernetes: resources.limits
-        "limits": {svc: {"memory_mb": 0, "cpus": 0} for svc in ("postgis", "geoserver", "tomcat", "qgis", "mapproxy", "caddy", "nginx")},
+        "limits": {svc: {"memory_mb": 0, "cpus": 0} for svc in ("postgis", "geoserver", "tomcat", "qgis", "rustgeoserver", "mapproxy", "caddy", "nginx")},
         "network": {"bind": "127.0.0.1"},   # host address of the ports published when Caddy is off (GeoServer, MapProxy, QGIS, Tomcat); 0.0.0.0 = every interface
         "postgres": {
             "version": "17",
@@ -114,6 +114,10 @@ def default_config() -> dict[str, Any]:
             "extensions": [],   # e.g. ["vectortiles", "css", "wps"]
         },
         "qgis": {"projects_dir": "/srv/qgis/projects", "processes": 4},
+        # Experimental WMS server. port: the native listen port, and the published port of the container when no web server is in front.
+        # layers: PostGIS tables of this stack ({name, title, table, geometry_column, srid, fill, stroke, stroke_width, point_radius, max_features});
+        # without any, a small built-in demo layer is served.
+        "rustgeoserver": {"port": 8090, "max_image_dimension": 4096, "request_timeout_s": 30, "layers": []},
         "mapproxy": {
             "grids": ["GLOBAL_WEBMERCATOR"],
             "cache_type": "file",
@@ -144,7 +148,7 @@ def default_config() -> dict[str, Any]:
         "k8s": {"namespace": "gisstack", "storage_class": "", "pg_storage": "20Gi",
                 "gs_storage": "5Gi", "mp_storage": "20Gi",
                 "service_type": "LoadBalancer",
-                "postgis_image": "", "mapproxy_image": ""},
+                "postgis_image": "", "mapproxy_image": "", "rustgeoserver_image": ""},
         "ssh": {"host": "", "port": 22, "user": "root", "key": ""},
     }
 
@@ -280,7 +284,7 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
             errors.append(f"{label}: 8-64 სიმბოლო, მხოლოდ A-Z a-z 0-9 _ . -")
 
     meta_warnings: list[str] = list(v_warnings) + migration_notes + ws_warnings
-    if ws_mode == "external" and any(comps[c] for c in ("geoserver", "mapproxy", "webmap", "qgis_server")):
+    if ws_mode == "external" and any(comps[c] for c in ("geoserver", "mapproxy", "webmap", "qgis_server", "rustgeoserver")):
         meta_warnings.append("web სერვერი გამორთულია (external): სერვისები პირდაპირ პორტებზე იქნება ხელმისაწვდომი")
         if cfg["network"]["bind"] in ("0.0.0.0", "::"):  # noqa: S104 - a warning about it  # nosec B104 - a string compared / written, nothing is bound here
             meta_warnings.append("network.bind = 0.0.0.0: სერვისები ყველა ქსელის ინტერფეისზეა გამოქვეყნებული (Docker გვერდს უვლის firewall-ს). "
@@ -293,6 +297,16 @@ def resolve(user_cfg: dict[str, Any] | None, *, generate_secrets: bool = True,
         meta_warnings.append(
             "K8s: pgRouting/pointcloud/ogr_fdw/H3 საჭიროებს საკუთარ PostGIS image-ს "
             "(compose/postgis/Dockerfile) და k8s.postgis_image-ის მითითებას.")
+
+    if comps["rustgeoserver"]:
+        rgs_names = [str(x.get("name", "")) for x in cfg["rustgeoserver"]["layers"] if isinstance(x, dict)]
+        if len(set(rgs_names)) != len(rgs_names):
+            errors.append("rustgeoserver.layers: ფენის სახელები არ უნდა მეორდებოდეს")
+        if cfg["rustgeoserver"]["layers"] and not comps["postgis"]:
+            errors.append("rustgeoserver.layers: PostGIS ფენებს postgis კომპონენტი სჭირდება")
+        if "k8s" in cfg["targets"] and not cfg["k8s"]["rustgeoserver_image"]:
+            errors.append("k8s.rustgeoserver_image: Kubernetes-ზე RustGeoServer-ს მზა image სჭირდება (ააგე ბანდლის k8s/rustgeoserver-image-დან)")
+        meta_warnings.append("RustGeoServer ექსპერიმენტულია: მხოლოდ WMS 1.3.0, ავტორიზაციის გარეშე; GeoServer-ს და QGIS Server-ს არ ცვლის")
 
     mp = cfg["mapproxy"]
     if comps["mapproxy"]:

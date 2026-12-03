@@ -1,7 +1,7 @@
 "use strict";
 const H = {"Content-Type": "application/json", "X-GisStack": "1"};
 const $ = (s) => document.querySelector(s);
-let CAT, DEF, FILES = {};
+let CAT, DEF, FILES = {}, RGS = {};
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function checks(container, items, name, checked, labelKey) {
@@ -43,6 +43,7 @@ function fill(d) {
   opts("#gs_channel", Object.keys(CAT.geoserver_channels), d.geoserver.channel,
        (k) => `${CAT.geoserver_channels[k].label} — ${CAT.geoserver_channels[k].version}`);
   $("#gs_heap").value = d.geoserver.heap_mb; $("#tc_heap").value = d.tomcat.heap_mb;
+  RGS = d.rustgeoserver || {}; $("#rgs_port").value = RGS.port || 8090;
   $("#qgis_procs").value = d.qgis.processes; $("#gs_password").value = "";
   checks("#gs_ext", CAT.geoserver_extensions, "gsext", d.geoserver.extensions, "id");
   opts("#mp_cache", CAT.cache_types, d.mapproxy.cache_type, (v) => v);
@@ -105,6 +106,7 @@ function collect() {
     tomcat: {heap_mb: num("#tc_heap")},
     geoserver: {channel: $("#gs_channel").value, heap_mb: num("#gs_heap"), admin_password: $("#gs_password").value, extensions: picked("gsext")},
     qgis: {processes: num("#qgis_procs")},
+    rustgeoserver: {...RGS, port: num("#rgs_port")},      // the layers have no form fields: what was loaded is sent back unchanged
     mapproxy: {grids: picked("grid"), cache_type: $("#mp_cache").value, format: $("#mp_format").value, workers: num("#mp_workers"),
       upstream_basemap: $("#mp_basemap").value, layers,
       seed: {enabled: $("#seed_on").checked, levels: [num("#seed_from"), num("#seed_to")],

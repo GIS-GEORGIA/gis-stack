@@ -13,7 +13,7 @@ set -Eeuo pipefail
 trap 'echo "ERROR: failed near line $LINENO (step: ${CURRENT_STEP:-init})" >&2' ERR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALL_STEPS="base{% if c.postgis %} postgis{% endif %}{% if c.tomcat %} tomcat{% endif %}{% if c.geoserver %} geoserver{% endif %}{% if c.qgis_server %} qgis{% endif %}{% if c.mapproxy %} mapproxy{% endif %}{% if c.caddy %} caddy{% endif %}{% if c.nginx %} nginx{% endif %}{% if not proxy %} webexternal{% endif %}{% if c.webmap %} webmap{% endif %} backup firewall"
+ALL_STEPS="base{% if c.postgis %} postgis{% endif %}{% if c.tomcat %} tomcat{% endif %}{% if c.geoserver %} geoserver{% endif %}{% if c.qgis_server %} qgis{% endif %}{% if c.rustgeoserver %} rustgeoserver{% endif %}{% if c.mapproxy %} mapproxy{% endif %}{% if c.caddy %} caddy{% endif %}{% if c.nginx %} nginx{% endif %}{% if not proxy %} webexternal{% endif %}{% if c.webmap %} webmap{% endif %} backup firewall"
 
 # ---------------------------------------------------------------- helpers
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -670,6 +670,74 @@ step_webmap() {
   chmod -R a+rX /var/www/gisstack
 }
 {% endif %}
+{% if c.rustgeoserver %}
+
+rgs_cargo() {   # a cargo new enough for the locked dependencies that the unprivileged build user can run
+  local c v
+  for c in ${RGS_CARGO:-} "$(command -v cargo 2>/dev/null || true)" /usr/local/cargo/bin/cargo /usr/bin/cargo-1.9? /usr/bin/cargo-1.89 /usr/bin/cargo; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    v="$(cd /tmp && runuser -u rustgeoserver -- env ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} "$c" --version 2>/dev/null | awk '{print $2}')" || continue
+    [ -n "$v" ] || continue
+    if [ "$(printf '%s\n%s\n' "$RGS_MIN_RUST" "$v" | sort -V | head -n1)" = "$RGS_MIN_RUST" ]; then echo "$c"; return 0; fi
+  done
+  return 1
+}
+
+# Built from the sources in the bundle.  Nothing running is replaced until the new binary exists and accepted the new configuration (it connects to the
+# database); if the new service then does not answer, the previous binary and configuration are put back.
+step_rustgeoserver() {
+  local APP=/opt/gisstack/rustgeoserver B=/var/lib/gisstack/rustgeoserver CONF=/etc/gisstack/rustgeoserver CARGO NEW
+  local SRC="$HERE/rustgeoserver/src"
+  ensure_user rustgeoserver "$B"
+  pkg_install gcc
+  if ! CARGO="$(rgs_cargo)"; then
+    pkg_try cargo
+    CARGO="$(rgs_cargo)" || die "RustGeoServer needs cargo $RGS_MIN_RUST or newer, installed system-wide (this distribution's package is older or missing). Install a toolchain the user 'rustgeoserver' can run (rustup with RUSTUP_HOME/CARGO_HOME under /usr/local) and set RGS_CARGO, or use the Compose target."
+  fi
+  install -d -o rustgeoserver -g rustgeoserver "$B" "$B/cargo" "$B/target"
+  rm -rf "$B/src"; cp -r "$SRC" "$B/src"; chown -R rustgeoserver:rustgeoserver "$B/src"
+  log "RustGeoServer: compiling (the first build takes several minutes)"
+  (cd "$B/src" && runuser -u rustgeoserver -- env HOME="$B" CARGO_HOME="$B/cargo" CARGO_TARGET_DIR="$B/target" ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+      "$CARGO" build --release --locked -p rustgeoserver) || die "RustGeoServer did not compile; the installed version (if any) was not touched"
+
+  install -d -m 755 "$APP/bin" "$CONF" "$CONF/data" "$CONF/new" "$CONF/new/data"
+  NEW="$APP/bin/rustgeoserver.new"
+  install -m 755 "$B/target/release/rustgeoserver" "$NEW"
+  install -m 644 "$HERE/config/rustgeoserver/rustgeoserver.yaml" "$CONF/new/rustgeoserver.yaml"
+  install -m 644 "$HERE/config/rustgeoserver/data/demo.geojson" "$CONF/new/data/demo.geojson"
+{% if rgs.layers %}
+  ( umask 077; printf 'DATABASE_URL=postgres://%s:%s@127.0.0.1:%s/%s\n' "$DB_USER" "$DB_PASSWORD" "$PG_PORT" "$DB_NAME" > "$CONF/rustgeoserver.env.new" )
+  (set -a; . "$CONF/rustgeoserver.env.new"; set +a; cd /tmp && runuser -u rustgeoserver -- "$NEW" --config "$CONF/new/rustgeoserver.yaml" --check) \
+    || die "RustGeoServer rejected the new configuration (does every table in rustgeoserver.layers exist?); the installed version was not touched"
+  mv -f "$CONF/rustgeoserver.env.new" "$CONF/rustgeoserver.env"
+{% else %}
+  (cd /tmp && runuser -u rustgeoserver -- "$NEW" --config "$CONF/new/rustgeoserver.yaml" --check) \
+    || die "RustGeoServer rejected the new configuration; the installed version was not touched"
+  rm -f "$CONF/rustgeoserver.env"
+{% endif %}
+
+  if [ -x "$APP/bin/rustgeoserver" ]; then cp -p "$APP/bin/rustgeoserver" "$APP/bin/rustgeoserver.previous"; fi
+  if [ -f "$CONF/rustgeoserver.yaml" ]; then cp -p "$CONF/rustgeoserver.yaml" "$CONF/rustgeoserver.yaml.previous"; fi
+  mv -f "$NEW" "$APP/bin/rustgeoserver"
+  mv -f "$CONF/new/rustgeoserver.yaml" "$CONF/rustgeoserver.yaml"
+  mv -f "$CONF/new/data/demo.geojson" "$CONF/data/demo.geojson"
+  rm -rf "$CONF/new"
+  unit_install gisstack-rustgeoserver.service
+  systemctl enable gisstack-rustgeoserver.service
+  systemctl restart gisstack-rustgeoserver.service
+  if ! wait_http "http://127.0.0.1:$RGS_PORT/health" 30; then
+    journalctl --no-pager -n 20 -u gisstack-rustgeoserver >&2 || true
+    if [ -x "$APP/bin/rustgeoserver.previous" ] && [ -f "$CONF/rustgeoserver.yaml.previous" ]; then
+      cp -p "$APP/bin/rustgeoserver.previous" "$APP/bin/rustgeoserver"
+      cp -p "$CONF/rustgeoserver.yaml.previous" "$CONF/rustgeoserver.yaml"
+      systemctl restart gisstack-rustgeoserver.service
+      die "RustGeoServer did not answer after the update; the previous binary and configuration were restored"
+    fi
+    die "RustGeoServer did not answer (journalctl -u gisstack-rustgeoserver)"
+  fi
+  log "$("$APP/bin/rustgeoserver" --version) is running"
+}
+{% endif %}
 
 step_backup() {      # gisstack-backup: verified backups, safe restores (docs/USAGE.md)
   install -d -m 755 /usr/local/sbin
@@ -716,6 +784,9 @@ echo "  GeoServer:    $SCHEME://$DOMAIN/geoserver/web/"
 {% endif %}
 {% if c.mapproxy %}
 echo "  MapProxy:     $SCHEME://$DOMAIN/mapproxy/demo/"
+{% endif %}
+{% if c.rustgeoserver %}
+echo "  RustGeoServer (experimental):  $SCHEME://$DOMAIN/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities"
 {% endif %}
 {% if c.qgis_server %}
 echo "  QGIS Server:  $SCHEME://$DOMAIN/qgis/?MAP=$QGIS_PROJECTS_DIR/<project>.qgs&SERVICE=WMS&REQUEST=GetCapabilities"

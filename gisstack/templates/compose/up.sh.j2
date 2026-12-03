@@ -126,6 +126,9 @@ case "${1:-up}" in
 {% if c.mapproxy %}
     echo "MapProxy:   {{ public | shdq }}/mapproxy/demo/"
 {% endif %}
+{% if c.rustgeoserver %}
+    echo "RustGeoServer (experimental):  {{ public | shdq }}/rustgeoserver/wms?SERVICE=WMS&REQUEST=GetCapabilities"
+{% endif %}
     ;;
   down)  $COMPOSE --env-file .env down ;;
   only)

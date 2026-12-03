@@ -1,0 +1,4 @@
+# RustGeoServer sources travel with the sdist; the wheel gets them through setup.py
+include rustgeoserver/Cargo.toml rustgeoserver/Cargo.lock rustgeoserver/LICENSE-MIT rustgeoserver/THIRD-PARTY.md
+recursive-include rustgeoserver/crates *.rs *.toml
+recursive-include rustgeoserver/apps *.rs *.toml

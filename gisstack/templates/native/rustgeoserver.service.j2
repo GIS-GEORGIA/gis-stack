@@ -1,0 +1,21 @@
+[Unit]
+Description=RustGeoServer (gisstack, experimental)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=rustgeoserver
+Group=rustgeoserver
+# DATABASE_URL (root-only file, read by systemd before it drops privileges); absent when only the demo layer is published
+EnvironmentFile=-/etc/gisstack/rustgeoserver/rustgeoserver.env
+ExecStart=/opt/gisstack/rustgeoserver/bin/rustgeoserver --config /etc/gisstack/rustgeoserver/rustgeoserver.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

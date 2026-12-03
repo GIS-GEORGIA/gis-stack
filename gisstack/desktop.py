@@ -184,6 +184,7 @@ class App(tk.Tk):
         self.title(f"GIS Stack Installer {__version__}")
         self.geometry("1140x780")
         self.d = config.default_config()
+        self.rgs_section: dict[str, Any] = dict(self.d["rustgeoserver"])
         self.vars: dict[str, tk.Variable] = {}
         self.checks: dict[str, dict[str, tk.BooleanVar]] = {}
         self.log_q: queue.Queue[str | None] = queue.Queue()
@@ -367,7 +368,8 @@ class App(tk.Tk):
         box = ttk.LabelFrame(f, text="GeoServer გაფართოებები")
         box.grid(row=5, column=0, columnspan=2, sticky="we", pady=8)
         self._group(box, "gsext", catalog.GEOSERVER_EXTENSIONS, [], cols=4)
-        self._comp_bars(f, 6, ["geoserver", "tomcat", "qgis_server"])
+        self._entry(f, "RustGeoServer პორტი (ექსპერიმენტული)", "rustgeoserver.port", 6)
+        self._comp_bars(f, 7, ["geoserver", "tomcat", "qgis_server", "rustgeoserver"])
 
     def _tab_mapproxy(self, nb):
         f = self._tab(nb, "MapProxy")
@@ -823,6 +825,7 @@ class App(tk.Tk):
         cfg["geoserver"]["extensions"] = [k for k, v in self.checks["gsext"].items() if v.get()]
         cfg["mapproxy"]["grids"] = [k for k, v in self.checks["grid"].items() if v.get()]
         cfg["mapproxy"]["layers"] = parse_layers(self.layers_txt.get("1.0", "end"))
+        cfg["rustgeoserver"] = {**self.rgs_section, **cfg.get("rustgeoserver", {})}      # layers have no widgets: keep what was loaded
         cfg["targets"] = [k for k, v in self.checks["target"].items() if v.get()]
         # seed.levels / center are lists of numbers
         s = cfg["mapproxy"]["seed"]
@@ -1083,6 +1086,7 @@ class App(tk.Tk):
         self.ch_var.set(next((k for k, v in self.ch_map.items() if v == d["geoserver"]["channel"]), self.ch_var.get()))
         self.layers_txt.delete("1.0", "end")
         self.layers_txt.insert("1.0", layers_to_text(d["mapproxy"]["layers"]))
+        self.rgs_section = dict(d.get("rustgeoserver") or {})
 
     def do_apply(self, comp: str) -> None:
         """Save one program's settings, then roll out only that program."""

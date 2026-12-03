@@ -288,13 +288,14 @@ def needed_ports(cfg: dict[str, Any], target: str = "native") -> dict[str, list[
     if cfg["components"].get("geoserver") and target == "native":
         on.add("tomcat")
     want = {"postgis": [int(cfg["postgres"]["port"])], "tomcat": [int(cfg["tomcat"]["port"])], "geoserver": [],
-            "qgis_server": [ops.QGIS_PORT], "mapproxy": [ops.MAPPROXY_PORT], "caddy": [80, 443], "nginx": [80, 443], "webmap": []}
+            "qgis_server": [ops.QGIS_PORT], "rustgeoserver": [int(cfg["rustgeoserver"]["port"])], "mapproxy": [ops.MAPPROXY_PORT],
+            "caddy": [80, 443], "nginx": [80, 443], "webmap": []}
     return {c: want[c] for c in want if c in on}
 
 
 # processes that belong to a component, for telling "ours" from "somebody else's" on a port
 _PROC = {"postgis": {"postgres", "postmaster"}, "tomcat": {"java"}, "qgis_server": {"qgis_mapserv", "spawn-fcgi", "systemd", "init"},
-         "mapproxy": {"gunicorn", "python3", "python"}, "caddy": {"caddy"}}
+         "mapproxy": {"gunicorn", "python3", "python"}, "caddy": {"caddy"}, "rustgeoserver": {"rustgeoserver"}}
 
 
 def _is_ours_proc(comp: str, name: str) -> bool:
@@ -316,6 +317,8 @@ def conflicts(report: dict[str, Any], cfg: dict[str, Any], target: str = "native
             who = l["proc"] or "?"
             if comp in ("caddy", "nginx") and who in own_proxy:
                 continue                      # one of gisstack's own web servers holds the port: the installer switches between them safely
+            if comp == "rustgeoserver" and _is_ours_proc(comp, who):
+                continue                      # only gis-stack installs a program of this name (it is not something `scan` reports as foreign)
             if c is not None and c["ours"] and not c["foreign"] and (not l["proc"] or _is_ours_proc(comp, who)):
                 continue                      # our own, already running (a different process on our port is still a conflict)
             key = (comp, l["port"])

@@ -4,7 +4,7 @@ import { h, append, clear, toast } from "../ui.js";
 import * as state from "../state.js";
 import { t } from "../i18n.js";
 
-const COMPS = [["postgis", "PostgreSQL"], ["tomcat", "Tomcat"], ["geoserver", "GeoServer"], ["qgis_server", "QGIS Server"], ["mapproxy", "MapProxy"], ["caddy", "Caddy"], ["nginx", "Nginx"]];
+const COMPS = [["postgis", "PostgreSQL"], ["tomcat", "Tomcat"], ["geoserver", "GeoServer"], ["qgis_server", "QGIS Server"], ["rustgeoserver", "RustGeoServer"], ["mapproxy", "MapProxy"], ["caddy", "Caddy"], ["nginx", "Nginx"]];
 const MAX_CHARS = 400000;           // keep the page responsive: only the newest part of a long follow stays in the DOM
 
 export default {

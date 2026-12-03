@@ -15,6 +15,9 @@ rm -rf "$STAGE"; mkdir -p "$STAGE" "$DIST"
 # ---- common payload (same tree for deb and rpm)
 install -d "$STAGE/usr/lib/gisstack" "$STAGE/usr/bin" "$STAGE/lib/systemd/system" "$STAGE/usr/share/doc/gisstack-installer"
 cp -r gisstack "$STAGE/usr/lib/gisstack/"
+# RustGeoServer sources (the deployment bundles are built from them); never a local target/ directory
+install -d "$STAGE/usr/lib/gisstack/gisstack/_rustgeoserver"
+cp -r rustgeoserver/Cargo.toml rustgeoserver/Cargo.lock rustgeoserver/LICENSE-MIT rustgeoserver/THIRD-PARTY.md rustgeoserver/crates rustgeoserver/apps   "$STAGE/usr/lib/gisstack/gisstack/_rustgeoserver/"
 find "$STAGE" -name '__pycache__' -type d -prune -exec rm -rf {} +
 python3 -m compileall -q "$STAGE/usr/lib/gisstack" >/dev/null 2>&1 || true
 find "$STAGE" -name '__pycache__' -type d -prune -exec rm -rf {} +   # keep the package arch/py independent

@@ -41,6 +41,9 @@ server {
 {% if c.qgis_server %}
     include route-qgis.inc;
 {% endif %}
+{% if c.rustgeoserver %}
+    include route-rustgeoserver.inc;
+{% endif %}
 {% if c.tomcat %}
     include route-tomcat.inc;
 {% endif %}

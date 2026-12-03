@@ -24,6 +24,7 @@ WORKLOADS = {
     "caddy": ("caddy", "deployment/caddy"),
     "nginx": ("nginx", "deployment/nginx"),
     "qgis_server": ("qgis", "deployment/qgis"),
+    "rustgeoserver": ("rustgeoserver", "deployment/rustgeoserver"),
 }
 INTERNAL_PORTS = {"postgis": 5432, "geoserver": 8080, "mapproxy": 8081}
 _FORWARDED_ENV = ("PGPASSWORD", "PGCONNECT_TIMEOUT", "PGOPTIONS")
