@@ -164,9 +164,16 @@ class RustGeoServerOnCompose(unittest.TestCase):
         ctr = self.ids("rustgeoserver")[0]
         self.assertEqual(sh("docker", "inspect", "-f", "{{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.State.Health.Status}}", ctr).stdout.split()[:2],
                          ["true", "rustgeoserver"])
+        restrictions = sh("docker", "inspect", "-f", "{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}", ctr).stdout
+        self.assertIn('["ALL"]', restrictions)
+        self.assertIn("no-new-privileges", restrictions)
         status = sh("docker", "exec", ctr, "grep", "-E", "^(CapEff|NoNewPrivs):", "/proc/self/status").stdout
         self.assertIn("CapEff:\t0000000000000000", status)
         self.assertIn("NoNewPrivs:\t1", status)
+        write = sh("docker", "exec", ctr, "sh", "-c", "touch /etc/gisstack-write-test")                          # the kernel refuses the write
+        self.assertNotEqual(write.returncode, 0)
+        self.assertIn("Read-only file system", write.stderr)                                                      # not merely "permission denied"
+        self.assertNotIn("Read-only file system", self.logs("rustgeoserver"), "something tried to write to the read-only root")
 
     def test_2_postgis_layers_are_read_with_a_read_only_role_and_published_through_caddy(self) -> None:
         r = self.psql(DATA)
