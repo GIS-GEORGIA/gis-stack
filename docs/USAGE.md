@@ -279,6 +279,17 @@ GISSTACK_FEATURES=dashboard,monitoring gisstack web      # შემდეგ �
 
 აღწერა: [DASHBOARD.md](DASHBOARD.md).
 
+### პლატფორმის საფუძველი (feature flag `platform`)
+
+```bash
+export GISSTACK_FEATURES=platform
+gisstack service list
+gisstack node add lab --project gisstack --role gis
+gisstack plugin-manifest validate examples/plugins/python/plugin.yaml
+```
+
+პლაგინები მხოლოდ მოწმდება, არ ეშვება: [PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md).
+
 ### მონიტორინგი (feature flag)
 
 ```bash

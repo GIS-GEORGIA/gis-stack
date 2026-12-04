@@ -3,6 +3,9 @@
 Plugins extend gis-stack without forking it. They are ordinary Python packages that publish **entry points**; gis-stack finds them in the
 environment it runs in. They run third-party code, so they are **off unless `GISSTACK_FEATURES=plugins`** (or `all`).
 
+**These are trusted extensions, not isolated plugins:** the code is loaded into the gis-stack process, has all of its rights and is **not sandboxed**.
+Install only code you trust as much as gis-stack itself. Out-of-process plugins are a separate, not yet runnable mechanism: [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md).
+
 | Kind | Entry-point group | Base class (`gisstack.plugins.contract`) | Used by |
 |---|---|---|---|
 | ServiceProvider | `gisstack.service_providers` | `ServiceProvider.provider()` -> a `providers.base.Provider` | `providers.get(<name>)` - an extra deployment target (never replaces native/compose/k8s) |

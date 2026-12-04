@@ -1,0 +1,39 @@
+# Example manifest (go). The image name is a placeholder: no example image is built or published yet (docs/PLUGIN_ARCHITECTURE.md).
+apiVersion: gisstack.io/v1
+kind: Plugin
+metadata:
+  id: tile-checker
+  name: Tile Checker
+  version: 0.1.0
+  description: Requests tiles from MapProxy and reports slow or broken layers.
+  license: MIT
+  publisher:
+    name: GIS Stack examples
+compatibility:
+  gisstack: ">=0.1.7,<1.0.0"
+runtime:
+  type: container
+  language: go
+  image: example/tile-checker:0.1.0
+network:
+  internalPort: 8080
+  routes:
+    - /api/tile-checker/
+health:
+  path: /health
+resources:
+  cpu: "0.5"
+  memory: 512Mi
+permissions:
+  network: [mapproxy]
+  storage:
+    - volume: tile-checker-data
+      mountPath: /data
+      readOnly: false
+dependencies: [mapproxy]
+configuration:
+  schema:
+    type: object
+    properties:
+      pageSize:
+        type: integer

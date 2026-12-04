@@ -1,0 +1,42 @@
+# Example manifest (nodejs). The image name is a placeholder: no example image is built or published yet (docs/PLUGIN_ARCHITECTURE.md).
+apiVersion: gisstack.io/v1
+kind: Plugin
+metadata:
+  id: geojson-export
+  name: GeoJSON Export
+  version: 0.1.0
+  description: Exports PostGIS tables of selected schemas as GeoJSON.
+  license: MIT
+  publisher:
+    name: GIS Stack examples
+compatibility:
+  gisstack: ">=0.1.7,<1.0.0"
+runtime:
+  type: container
+  language: nodejs
+  image: example/geojson-export:0.1.0
+network:
+  internalPort: 8080
+  routes:
+    - /api/geojson-export/
+health:
+  path: /health
+resources:
+  cpu: "0.5"
+  memory: 512Mi
+permissions:
+  network: [postgis]
+  storage:
+    - volume: geojson-export-data
+      mountPath: /data
+      readOnly: false
+  database:
+    access: read
+    schemas: [public]
+dependencies: [postgis]
+configuration:
+  schema:
+    type: object
+    properties:
+      pageSize:
+        type: integer

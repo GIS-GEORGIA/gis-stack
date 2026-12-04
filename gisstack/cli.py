@@ -32,6 +32,7 @@ from pathlib import Path
 
 from . import __version__, catalog, fsutil, backup as backup_mod, backup_crypto, config, deploy, deps, discover, existing, generate, i18n, journal, ops, preflight, projects, rotation, services, settings, transport, updater, webproxy, webserver
 from .core import features, log, paths
+from .core.errors import GisStackError
 
 
 MAX_CONFIG_BYTES = 1_000_000
@@ -286,9 +287,86 @@ def _token(a: argparse.Namespace) -> int:
         return 2
 
 
+def _platform(a: argparse.Namespace) -> int:
+    """node / service / plugin-manifest: the same functions the /api/v1 routes call."""
+    if not features.enabled("platform"):
+        print("this feature is switched off: export GISSTACK_FEATURES=platform", file=sys.stderr)
+        return 2
+    from .control import inventory, nodes
+    try:
+        if a.cmd == "plugin-manifest":
+            return _plugin_manifest(a)
+        if a.cmd == "service":
+            if a.svcmd == "list":
+                rows = inventory.definitions()
+                if a.json:
+                    print(json.dumps(rows, indent=2))
+                else:
+                    for r in rows:
+                        print(f"{r['id']:<14} {r['kind']:<12} {r['maturity']:<13} {', '.join(r['protocols'])}")
+                return 0
+            try:
+                cfg = config.resolve(_load(a.config), persist_secrets=False, generate_secrets=False)
+            except config.ConfigError as e:
+                print(f"configuration error:\n{e}", file=sys.stderr)
+                return 2
+            print(json.dumps(inventory.inventory(cfg, a.mode, _parse_ssh(a), a.target, a.live), indent=2, ensure_ascii=False))
+            return 0
+        if a.ncmd == "list":
+            found = nodes.list_nodes(a.group, a.role)
+            if a.json:
+                print(json.dumps(found, indent=2, ensure_ascii=False))
+            else:
+                for n in found:
+                    note = "" if n["usable"] else f"  ! {i18n.tr(n['problem'], settings.resolve_lang())}"
+                    print(f"{n['id']:<16} {n['connection']:<6} {','.join(n['roles']) or '-':<24} {n['project'] or '-'}{note}")
+            return 0
+        if a.ncmd == "add":
+            labels = dict(x.partition("=")[::2] for x in a.label)
+            nodes.save({"id": a.id, "name": a.name, "connection": a.connection, "server": a.server, "project": a.project,
+                        "groups": a.group, "roles": a.role, "labels": labels})
+            print(f"saved {a.id}")
+            return 0
+        if a.ncmd == "show":
+            print(json.dumps(nodes.get(a.id), indent=2, ensure_ascii=False))
+            return 0
+        nodes.delete(a.id)
+        print(f"removed {a.id}")
+        return 0
+    except GisStackError as e:
+        print(f"ERROR: {i18n.tr(str(e), settings.resolve_lang())}", file=sys.stderr)
+        return 1
+
+
+def _plugin_manifest(a: argparse.Namespace) -> int:
+    from .control import manifest
+    if a.pmcmd == "schema":
+        print(json.dumps(manifest.SCHEMA, indent=2))
+        return 0
+    results = {}
+    for f in a.files:
+        try:
+            with open(f, "rb") as fh:
+                raw = fh.read(manifest.MAX_BYTES + 1)
+            results[f] = manifest.check_text(raw.decode("utf-8")) if len(raw) <= manifest.MAX_BYTES else manifest.Result(errors=[f"larger than {manifest.MAX_BYTES} bytes"])
+        except (OSError, UnicodeDecodeError) as e:
+            results[f] = manifest.Result(errors=[f"cannot be read ({type(e).__name__})"])
+    together = manifest.check_set([r.manifest for r in results.values() if r.manifest])
+    if a.json:
+        print(json.dumps({"files": {f: r.as_dict() for f, r in results.items()}, "set_errors": together}, indent=2, ensure_ascii=False))
+    else:
+        for f, r in results.items():
+            print(f"{f}: {'valid' if r.valid else 'INVALID'}")
+            for line in [f"  error: {e}" for e in r.errors] + [f"  warning: {w}" for w in r.warnings]:
+                print(line)
+        for problem in together:
+            print(f"set: {problem}")
+    return 0 if all(r.valid for r in results.values()) and not together else 1
+
+
 def _api(a: argparse.Namespace) -> int:
     try:
-        from .api import docs, routes, routes_geoserver, routes_mapproxy, routes_monitor, routes_postgis, routes_security, routes_servers, routes_stackbackup, routes_webserver  # noqa: F401 - importing registers the routes
+        from .api import docs, routes, routes_geoserver, routes_mapproxy, routes_monitor, routes_platform, routes_postgis, routes_security, routes_servers, routes_stackbackup, routes_webserver  # noqa: F401 - importing registers the routes
         from .api.registry import registry
     except ImportError as e:
         print(f"ERROR: the API needs Flask ({e}): pip install flask", file=sys.stderr)
@@ -926,6 +1004,39 @@ def main(argv: list[str] | None = None) -> int:
         sp = asub.add_parser(name, help=hlp)
         sp.add_argument("-o", "--out", help="write to a file instead of stdout")
 
+    nd = sub.add_parser("node", help="node registry (feature flag: GISSTACK_FEATURES=platform)")
+    nsub = nd.add_subparsers(dest="ncmd", required=True)
+    n1 = nsub.add_parser("list", help="registered nodes")
+    n1.add_argument("--group", default="")
+    n1.add_argument("--role", default="")
+    n1.add_argument("--json", action="store_true")
+    n2 = nsub.add_parser("add", help="register a node, or replace its entry")
+    n2.add_argument("id")
+    n2.add_argument("--name", default="")
+    n2.add_argument("--connection", choices=["local", "ssh"], default="local")
+    n2.add_argument("--server", default="", help="ssh nodes: id of a server profile")
+    n2.add_argument("--project", default="", help="saved project that describes the node's stack")
+    n2.add_argument("--group", action="append", default=[])
+    n2.add_argument("--role", action="append", default=[])
+    n2.add_argument("--label", action="append", default=[], metavar="K=V")
+    for name, hlp in (("show", "one node"), ("remove", "forget a node (the machine is not touched)")):
+        nsub.add_parser(name, help=hlp).add_argument("id")
+
+    sr = sub.add_parser("service", help="service registry (feature flag: GISSTACK_FEATURES=platform)")
+    ssub = sr.add_subparsers(dest="svcmd", required=True)
+    s1 = ssub.add_parser("list", help="every service gis-stack knows")
+    s1.add_argument("--json", action="store_true")
+    s2 = ssub.add_parser("inventory", help="the services a configuration selects (JSON)")
+    conn(s2)
+    s2.add_argument("--live", action="store_true", help="also ask the machine for their state")
+
+    pm = sub.add_parser("plugin-manifest", help="check plugin manifests (feature flag: GISSTACK_FEATURES=platform)")
+    pmsub = pm.add_subparsers(dest="pmcmd", required=True)
+    pm1 = pmsub.add_parser("validate", help="validate one or more manifest files, and them together")
+    pm1.add_argument("files", nargs="+")
+    pm1.add_argument("--json", action="store_true")
+    pmsub.add_parser("schema", help="the manifest JSON Schema")
+
     pf = sub.add_parser("preflight", help="can this machine take the selected stack? (disk, memory, OS, network, clock)")
     conn(pf)
     pf.add_argument("--json", action="store_true")
@@ -980,6 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
         return _token(a)
     if a.cmd == "api":
         return _api(a)
+    if a.cmd in ("node", "service", "plugin-manifest"):           # before the configuration is resolved below: these never generate or store secrets
+        return _platform(a)
 
     if a.cmd == "settings":
         cur = settings.save(a.lang, a.theme) if (a.lang or a.theme) else settings.load()

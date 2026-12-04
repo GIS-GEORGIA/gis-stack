@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### პლატფორმის საფუძველი, ფაზა 1 (feature flag `platform`, ნაგულისხმევად გამორთული; [docs/PLATFORM_ARCHITECTURE.md](docs/PLATFORM_ARCHITECTURE.md))
+- **სერვისების რეესტრი:** `gisstack service list|inventory`, `/api/v1/services*` — ტიპი, დეკლარირებული პროტოკოლები, დამოკიდებულებები, მისამართები და (მოთხოვნით) ცოცხალი მდგომარეობა `ops.status`-იდან.
+- **ნოდების რეესტრი:** `gisstack node add|list|show|remove`, `/api/v1/nodes*`; `ssh` ნოდი არსებულ სერვერის პროფილს იყენებს, საიდუმლო არ ინახება.
+- **პლაგინის manifest (`gisstack.io/v1`):** მხოლოდ ვალიდაცია (`gisstack plugin-manifest validate`); პლაგინების დაყენება და გაშვება ჯერ არ არის. მაგალითები: `examples/plugins/`.
+- დიზაინის დოკუმენტები (ნაწილი ჯერ არარეალიზებულის): Control API, Node Agent, უსაფრთხოება, მრავალი ნოდი, observability, მობილური აპი.
+- არსებული კონფიგურაციები და გენერირებული ფაილები უცვლელია.
+
 ### RustGeoServer — ახალი არასავალდებულო, ექსპერიმენტული სერვისი ([docs/RUSTGEOSERVER.md](docs/RUSTGEOSERVER.md))
 - **ნაგულისხმევად არ ქვეყნდება** (`rustgeoserver.public: false`): ავტორიზაცია არ აქვს, ამიტომ ხელმისაწვდომია მხოლოდ ამ მანქანიდან / სტეკის ქსელიდან.
 - PostGIS-თან **საკუთარი read-only როლით** (`gisstack_rgs`) უკავშირდება, `SELECT` მხოლოდ ფენების ცხრილებზე; სტეკის მომხმარებელი არ იცვლება.

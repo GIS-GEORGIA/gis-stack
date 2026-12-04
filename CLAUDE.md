@@ -146,6 +146,12 @@ GeoServer, QGIS Server, MapProxy, Caddy ან Nginx, ორენოვან�
 - `generate_bundle` არსებულ ბანდლს **ადგილზე** აახლებს (`_refresh`): კონტეინერების bind mount-ები inode-ზეა.
 - ტესტები: `tests/test_webserver.py`, `tests/integration/test_webserver_{compose,native}.py`. `docs/WEB-SERVERS.md`.
 
+## პლატფორმა (flag `platform`, ფაზა 1)
+- `gisstack/control/{manifest,inventory,nodes}.py`, `api/routes_platform.py`, `tests/test_platform.py`, `docs/PLATFORM_ARCHITECTURE.md` (ფაზები და გადაწყვეტილებები).
+- `control/` მხოლოდ კითხულობს და აღწერს; მანქანის ცვლილება `ops`/`deploy`-ში რჩება. ნოდი სერვერის პროფილზე მიუთითებს, საკუთარი SSH პარამეტრები არ აქვს.
+- manifest-ის სქემა დახურულია (უცნობი ველი = შეცდომა); ახალი ნებართვა = ახალი წესი + ტესტი. პლაგინის კოდი Core პროცესში არასოდეს იტვირთება.
+- ახალი სერვისი `providers.common.ORDER`-ში = ჩანაწერი `inventory.FACTS`-ში (ტესტი ამოწმებს).
+
 ## მრავალი სერვერი (Phase 9, flag `multi_server`)
 - `gisstack/servers/{store,hostkey,service}.py`, `api/routes_servers.py`, `views/servers.js`, `tests/test_servers.py`, `docs/SERVERS.md`.
 - პროფილები: `~/.gisstack/servers.json` (0600) + `known_hosts/<id>` (0600). ინახება მხოლოდ გასაღების **გზა**; „PRIVATE KEY", ახალი ხაზი ან ფარდობითი გზა უარყოფილია. პაროლი/passphrase არ არსებობს (BatchMode, `sudo -n`).
