@@ -15,6 +15,8 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 from gisstack import config, deploy, generate, hardening
 from gisstack.backups import provider
 
@@ -23,6 +25,12 @@ from . import images
 ENABLED = os.environ.get("GISSTACK_TEST_INTEGRATION") == "1" and shutil.which("docker") is not None
 PG = "postgis/postgis:17-3.5"
 COMPONENTS = {"postgis": True, "geoserver": True, "tomcat": False, "qgis_server": True, "mapproxy": True, "caddy": True, "webmap": True}
+# entries of hardening.CAPS that have no container in this stack; every other entry is checked against the kernel here
+NOT_IN_THIS_STACK = {"init": "the volume-preparing init containers exist on Kubernetes only",
+                     "tomcat": "GeoServer's image brings its own Tomcat",
+                     "nginx": "this is a Caddy stack: test_webserver_compose.py",
+                     "rustgeoserver": "off by default and compiled from source: test_rustgeoserver_compose.py"}
+SERVICES = tuple(s for s in hardening.CAPS if s not in NOT_IN_THIS_STACK)
 
 
 def free_port():
@@ -33,6 +41,17 @@ def free_port():
 
 def sh(*args, timeout=300):
     return subprocess.run(list(args), capture_output=True, text=True, timeout=timeout)
+
+
+class CoveredServices(unittest.TestCase):
+    """Runs without Docker, on every push: this suite otherwise runs nightly, so a new hardening.CAPS entry must be noticed earlier."""
+
+    def test_every_checked_service_has_a_container_in_this_stack(self):
+        cfg = config.resolve({"project": "gshd", "targets": ["compose"], "deploy_target": "compose", "components": COMPONENTS}, generate_secrets=False, persist_secrets=False)
+        with tempfile.TemporaryDirectory() as d:
+            generate.generate_bundle(cfg, Path(d))
+            services = yaml.safe_load((Path(d) / "compose" / "docker-compose.yml").read_text())["services"]
+        self.assertEqual(sorted(set(SERVICES) - set(services)), [], "add the service to COMPONENTS, or to NOT_IN_THIS_STACK naming the suite that checks it")
 
 
 @unittest.skipUnless(ENABLED, "GISSTACK_TEST_INTEGRATION=1 and docker needed")
@@ -96,10 +115,8 @@ class HardenedStack(unittest.TestCase):
 
     def test_1_hardened_stack_is_healthy_serves_and_the_kernel_agrees(self):
         cfg = self.deploy(True)
-        for svc, caps in hardening.CAPS.items():
-            service = {"qgis": "qgis"}.get(svc, svc)
-            if svc in ("init", "tomcat", "nginx"):           # not in this Caddy stack; Nginx's kernel view is checked in test_webserver_compose.py
-                continue
+        for service in SERVICES:
+            caps = hardening.CAPS[service]
             insp = sh("docker", "inspect", "--format", "{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}", self.ctr(service)).stdout
             self.assertIn('["ALL"]', insp, service)
             if service not in hardening.NO_PRIVILEGE_LOCK:
