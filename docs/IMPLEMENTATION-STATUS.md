@@ -12,6 +12,17 @@ Statuses (used consistently):
 
 Verification levels: **unit** (fakes / local stand-ins), **real** (real Docker, kind, Chromium, PostgreSQL, GeoServer, gpg run in this phase), **CI** (GitHub Actions).
 
+## Platform foundation, Phase 1 (2026-12-04) - branch `feat/platform-foundation`, reviewed before the pull request, **not run on GitHub**
+
+Plan and decisions: `docs/PLATFORM_ARCHITECTURE.md`. Feature flag `platform`, off by default.
+
+**Found by the pre-PR review and fixed (each with a regression test):** a 64 KiB manifest of nested brackets kept a core busy for 45 s (any `read` token); YAML dates, sets, binary or NaN made a "valid" manifest that could not be answered (server error); a secret name could hide under `additionalProperties` and other schema keywords; error messages could carry terminal escape sequences; a plugin could take a platform service's name or a management path; a damaged `nodes.json` entry was silently dropped at the next save; `service inventory` wrote a secrets file even with the feature off.
+
+* **VERIFIED (local, real):** deb and rpm upgrade from v0.1.7 and package install (`GISSTACK_TEST_INSTALLER=1`, 4/4 and 1/1); sdist and wheel built and used (Python 3.9); live inventory of a throw-away PostGIS Compose stack, locally and through a real sshd (running -> stopped); node probe through a real sshd (`tests/test_servers.py`); the generated bundles of all targets and web servers equal those of `main` (web map archive compared by content); shellcheck, `docker compose config`, kubeconform.
+* **VERIFIED (local, unit):** full suite 1287 OK (177 skipped); `tests/test_platform.py` 47; ruff, mypy, bandit `-ll`; JS 10/10; Python 3.9: platform, architecture and golden tests without Flask (55, 11 skipped).
+* **NOT IMPLEMENTED:** user accounts / roles / MFA, Node Agent, multi-node remote execution, isolated plugin runtime, gateway adapter, MapServer, OpenResty, dashboard pages, Flutter application.
+* **UNVERIFIED:** GitHub workflows; coverage floor, yamllint, twine check and pip-audit (tools not available locally); Flask tests on Python 3.9; live inventory of native and Kubernetes targets; the integration and Podman workflows on this branch.
+
 ## Web server choice: Caddy, Nginx, external (2026-12-03) - committed (`055c901`), GitHub results below
 
 Code: `gisstack/webserver.py`, `webproxy.py`, `templates/nginx/`, switching in `install.sh` / `up.sh` / `apply.sh`; description in `docs/WEB-SERVERS.md`.

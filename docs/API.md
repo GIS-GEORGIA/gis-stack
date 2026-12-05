@@ -930,6 +930,84 @@ Change a rule. Built-in: threshold, for, level, enabled, renotify (or reset=true
   - `rules` (array, required)
 * Errors: 400, 401, 403, 404, 409
 
+## nodes
+
+### `GET /api/v1/nodes`
+
+Registered nodes, paginated and filtered.
+
+* Scope: **read**
+* Query parameter `group` (string)
+* Query parameter `role` (string)
+* Query parameter `connection` (string)
+* Query parameter `limit` (integer)
+* Query parameter `offset` (integer)
+* Response `data`:
+  - `items` (array, required)
+  - `total` (integer, required)
+  - `limit` (integer, required)
+  - `offset` (integer, required)
+* Errors: 400, 401, 403
+
+### `DELETE /api/v1/nodes/{id}`
+
+Remove a node from the registry (the machine and its server profile are not touched).
+
+* Scope: **admin**
+* Path parameter `id` (string, required) - node id
+* Response `data`:
+  - `deleted` (string, required)
+* Errors: 400, 401, 403, 404, 409
+
+### `GET /api/v1/nodes/{id}`
+
+One registered node.
+
+* Scope: **read**
+* Path parameter `id` (string, required) - node id
+* Errors: 400, 401, 403, 404
+
+### `PUT /api/v1/nodes/{id}`
+
+Register a node, or replace its whole entry (connection: local, or ssh through an existing server profile).
+
+* Scope: **admin**
+* Path parameter `id` (string, required) - node id
+* Request body (JSON):
+  - `name` (string)
+  - `connection` (string, required) - one of `local`, `ssh`
+  - `server` (string)
+  - `project` (string)
+  - `groups` (array)
+  - `roles` (array)
+  - `labels` (object)
+* Errors: 400, 401, 403, 404, 409
+
+### `POST /api/v1/nodes/{id}/probe`
+
+Is the ssh node reachable with its profile's key and pinned host key? (needs the multi_server feature).
+
+* Scope: **read**
+* Path parameter `id` (string, required) - node id
+* Request body (JSON):
+* Response `data`:
+  - `id` (string, required)
+  - `reachable` (boolean, required)
+  - `error` (string)
+  - `seconds` (number)
+  - `facts` (object)
+* Errors: 400, 401, 403, 404
+
+### `POST /api/v1/nodes/{id}/services`
+
+The services of a node's saved project; live=true asks the node (ssh nodes also need the multi_server feature).
+
+* Scope: **read**
+* Path parameter `id` (string, required) - node id
+* Request body (JSON):
+  - `live` (boolean)
+* Errors: 400, 401, 403, 404, 409, 502, 504
+
 ## operate
 
 ### `GET /api/v1/journal`
@@ -1028,6 +1106,27 @@ Installed plugins, the plugin API version and plugins that failed to load.
   - `plugins` (array, required)
   - `failures` (array, required)
 * Errors: 401, 403
+
+### `GET /api/v1/plugins/manifest/schema`
+
+The JSON Schema of a plugin manifest (apiVersion gisstack.io/v1).
+
+* Scope: **read**
+* Errors: 401, 403
+
+### `POST /api/v1/plugins/manifest/validate`
+
+Validate a plugin manifest (YAML or JSON text). Nothing is downloaded, installed or started.
+
+* Scope: **read**
+* Request body (JSON):
+  - `text` (string, required) - maxLength `65536`
+* Response `data`:
+  - `valid` (boolean, required)
+  - `errors` (array, required)
+  - `warnings` (array, required)
+  - `manifest` (object|null, required)
+* Errors: 400, 401, 403
 
 ## postgis
 
@@ -1341,6 +1440,38 @@ Connect with the profile's own credentials and pinned key; reports reachability,
   - `facts` (object)
 * Errors: 400, 401, 403, 404
 
+## services
+
+### `GET /api/v1/services`
+
+Every service the platform knows: kind, declared protocols, supported operations.
+
+* Scope: **read**
+* Query parameter `kind` (string)
+* Response `data`: an array
+* Errors: 400, 401, 403
+
+### `POST /api/v1/services/inventory`
+
+The services a configuration selects, with dependencies and endpoints; live=true also asks the machine for their state.
+
+* Scope: **read**
+* Request body (JSON):
+  - `config` (object)
+  - `mode` (string, required) - one of `local`, `ssh`
+  - `ssh` (object)
+  - `server` (string) - pattern `^[a-z][a-z0-9_-]{0,30}$`
+  - `live` (boolean)
+* Errors: 400, 401, 403, 409, 502, 504
+
+### `GET /api/v1/services/{id}`
+
+One service definition.
+
+* Scope: **read**
+* Path parameter `id` (string, required) - service id
+* Errors: 401, 403, 404
+
 ## settings
 
 ### `GET /api/v1/settings`
@@ -1634,6 +1765,93 @@ Check the web server configuration that is installed on the machine (job).
 }
 ```
 
+### Inventory
+
+```json
+{
+  "type": "object",
+  "required": [
+    "project",
+    "target",
+    "live",
+    "services"
+  ],
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "live": {
+      "type": "boolean"
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "runtime",
+          "depends_on",
+          "endpoints"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "configured_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runtime": {
+            "type": "object",
+            "required": [
+              "queried",
+              "state"
+            ],
+            "properties": {
+              "queried": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string"
+              },
+              "installed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "healthy": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
 ### Meta
 
 ```json
@@ -1649,6 +1867,137 @@ Check the web server configuration that is installed on the machine (job).
     }
   },
   "additionalProperties": true
+}
+```
+
+### Node
+
+```json
+{
+  "type": "object",
+  "required": [
+    "id",
+    "connection",
+    "usable"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "connection": {
+      "type": "string",
+      "enum": [
+        "local",
+        "ssh",
+        "agent"
+      ]
+    },
+    "server": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "created": {
+      "type": "integer"
+    },
+    "updated": {
+      "type": "integer"
+    },
+    "usable": {
+      "type": "boolean"
+    },
+    "problem": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### ServiceDefinition
+
+```json
+{
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "kind",
+    "maturity",
+    "protocols",
+    "operations"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "engine",
+        "database",
+        "cache",
+        "gateway",
+        "runtime",
+        "application"
+      ]
+    },
+    "maturity": {
+      "type": "string",
+      "enum": [
+        "supported",
+        "experimental"
+      ]
+    },
+    "protocols": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "protocols_source": {
+      "type": "string",
+      "enum": [
+        "declared"
+      ]
+    },
+    "config_sections": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
 }
 ```
 

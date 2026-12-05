@@ -325,6 +325,37 @@ class RealSshTests(Home):
     def own(self):
         return Path(self.td) / "known_hosts_adhoc"
 
+    @unittest.skipUnless(HAVE_FLASK, "flask needed")
+    def test_a_registered_node_is_probed_only_through_its_pinned_profile(self):
+        """Platform node registry over real ssh: unpinned = refused, pinned = reachable with a `read` token, changed host key = unreachable."""
+        from gisstack.api.auth import TokenStore
+        from gisstack.control import nodes
+        from gisstack.webgui.app import create_app
+        with mock.patch.dict(os.environ, {"GISSTACK_FEATURES": "multi_server,platform"}):
+            self.profile("s0", self.ports[0])
+            nodes.save({"id": "far", "connection": "ssh", "server": "s0"})
+            token = TokenStore().create("r", "read")[0]
+            client = create_app("tok").test_client()
+
+            def probe():
+                return client.post("/api/v1/nodes/far/probe", json={}, headers={"Authorization": f"Bearer {token}", "Host": "localhost"})
+
+            self.assertEqual(probe().status_code, 400)                              # no pinned key: nothing is contacted
+            hostkey.pin("s0", self.fp("s0"))
+            self.reachable("s0")
+            for _ in range(4):
+                res = probe().get_json()["data"]
+                if res["reachable"]:
+                    break
+                time.sleep(0.5)
+            self.assertEqual((res["id"], res["reachable"]), ("far", True), res)
+            self.procs[0].terminate()
+            self.procs[0].wait(5)
+            self.ports[0] = self.start_sshd("s0", regen=True)                       # another key on a new port ...
+            self.profile("s0", self.ports[0])                                       # ... a changed address drops the pin
+            self.assertEqual(probe().status_code, 400)
+            self.assertFalse(nodes.get("far")["usable"])
+
     def test_adhoc_unknown_host_is_refused_with_a_clear_message_and_nothing_runs(self):
         marker = Path(self.td) / "should-not-exist"
         with self.assertRaises(HostKeyUnknown) as cm:

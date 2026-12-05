@@ -1,6 +1,6 @@
 # Repository map: where each part belongs
 
-gis-stack is the central repository of the platform: the installer / operator, the deployment templates, the interfaces, and the services we develop ourselves. How the installer works internally is described in [ARCHITECTURE.md](ARCHITECTURE.md).
+gis-stack is the central repository of the platform: the installer / operator, the deployment templates, the interfaces, and the services we develop ourselves. How the installer works internally is described in [ARCHITECTURE.md](ARCHITECTURE.md); where the platform is heading, in [PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md).
 
 ```
 gis-stack/
@@ -15,12 +15,14 @@ gis-stack/
 │   │     webmap/  mobile/                        client applications
 │   ├── providers/  ops.py  deploy.py             status, control, logs, apply, clean per target
 │   ├── geoserver/  postgis/  mapproxy/  backups/ monitoring/ servers/    managers and operations
+│   ├── control/                                  platform: service registry, node registry, plugin manifest
 │   ├── cli.py  api/  webgui/  desktop.py         the interfaces
 │   └── rustgeoserver.py                          glue between the installer and the Rust sources
 ├── rustgeoserver/            Rust workspace: a service developed here (experimental, optional)
 │   ├── crates/{core,data,render,server}  apps/rustgeoserver
 │   ├── examples/  docs/                          its own documentation
 │   └── Dockerfile                                standalone image build
+├── examples/plugins/         plugin manifests in four languages (validated by the tests)
 ├── tests/                    Python tests (tests/integration: opt-in, real systems)
 ├── packaging/  setup.py  MANIFEST.in  install.sh      deb / rpm / wheel
 ├── docs/                     platform documentation

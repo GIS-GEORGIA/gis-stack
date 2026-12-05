@@ -1,0 +1,43 @@
+# Example manifest (java). The image name is a placeholder: no example image is built or published yet (docs/PLUGIN_ARCHITECTURE.md).
+apiVersion: gisstack.io/v1
+kind: Plugin
+metadata:
+  id: wfs-report
+  name: WFS Report
+  version: 0.1.0
+  description: Builds reports from GeoServer WFS layers.
+  license: MIT
+  publisher:
+    name: GIS Stack examples
+compatibility:
+  gisstack: ">=0.1.7,<1.0.0"
+runtime:
+  type: container
+  language: java
+  image: example/wfs-report:0.1.0
+network:
+  internalPort: 8080
+  routes:
+    - /api/wfs-report/
+health:
+  path: /health
+resources:
+  cpu: "0.5"
+  memory: 512Mi
+permissions:
+  network: [geoserver]
+  storage:
+    - volume: wfs-report-data
+      mountPath: /data
+      readOnly: false
+dependencies: [geoserver]
+configuration:
+  schema:
+    type: object
+    properties:
+      pageSize:
+        type: integer
+secrets:
+  - name: REPORT_API_KEY
+    required: false
+    description: key of the external report receiver

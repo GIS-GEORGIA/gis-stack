@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 
 KNOWN = ("dashboard", "geoserver_manager", "postgis_manager", "mapproxy_manager", "backups", "monitoring", "prometheus", "multi_server",
-         "api", "plugins")
+         "api", "plugins", "platform")
 
 
 def enabled_set() -> frozenset[str]:
