@@ -16671,7 +16671,7 @@
     "/projects/{name}": {
       "get": {
         "operationId": "get_projects_name",
-        "summary": "One saved project, complete with defaults",
+        "summary": "One saved project, complete with defaults (passwords and other credentials only for an administrator)",
         "tags": [
           "config"
         ],

@@ -12,13 +12,13 @@ from typing import Any, Iterator, Optional
 from flask import Response, make_response
 
 from .. import (__version__, plugins, backup as backup_mod, backup_crypto, catalog, config, deploy, deployments, discover, existing, generate, i18n, journal, ops, preflight as preflight_mod,
-                projects, rotation, services, settings, updater)
+                projects, rotation, secretsrc, services, settings, updater)
 from ..core import features, paths
 from ..servers import store as servers_store
 from ..core.errors import ConfigError, DeployError, GisStackError, PlanError, ProjectError
 from . import jobs
 from .mount import Req
-from .registry import ApiError, SCOPES, registry
+from .registry import ApiError, SCOPES, registry, scope_allows
 from .schema import Schema
 
 R = registry.route
@@ -183,13 +183,14 @@ def list_projects(req: Req) -> dict[str, Any]:
     return {"projects": projects.list_projects()}
 
 
-@R("GET", "/projects/{name}", "One saved project, complete with defaults", "read", tags=("config",), legacy=("/api/projects/<name>",), errors=("not_found",),
+@R("GET", "/projects/{name}", "One saved project, complete with defaults (passwords and other credentials only for an administrator)", "read", tags=("config",), legacy=("/api/projects/<name>",), errors=("not_found",),
    params={"name": "project name"}, response={"type": "object", "required": ["config"], "properties": {"config": CONFIG}})
 def get_project(req: Req) -> dict[str, Any]:
     try:
-        return {"config": projects.load_full(req.path["name"])}
+        full = projects.load_full(req.path["name"])
     except ProjectError as e:
         raise ApiError(404, "not_found", str(e)) from e
+    return {"config": full if scope_allows(req.principal.scope, "admin") else projects.without_secrets(full)}
 
 
 @R("PUT", "/projects/{name}", "Save a project, or only one program's settings of it", "admin", tags=("config",), legacy=("/api/save",),
@@ -214,7 +215,8 @@ def put_project(req: Req) -> dict[str, Any]:
    response={"type": "object", "required": ["files"], "properties": {"files": OBJ, "warnings": STRLIST}})
 def preview(req: Req) -> dict[str, Any]:
     cfg = cfg_of(req, persist=False)
-    mask = [cfg["postgres"]["password"], cfg["geoserver"]["admin_password"], cfg["tomcat"]["manager_password"]]
+    # every secret `resolve` may have taken from the server's environment / secret files, longest first
+    mask = sorted((cfg[sec][key] for sec, key in (n.split(".") for n in secretsrc.NAMES)), key=len, reverse=True)
     files: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as td:
         out = generate.generate_bundle(cfg, Path(td) / "bundle")

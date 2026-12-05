@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from gisstack import __version__, backup, cli, discover, ops, preflight
+from gisstack import secretsrc
 from gisstack.api import auth, docs, schema
 from gisstack.api.registry import HTTP_STATUS, SCOPES, ApiError, registry, scope_allows
 from gisstack.core.errors import DeployError
@@ -707,6 +708,233 @@ class DashboardUsesOnlyTheApiTests(unittest.TestCase):
                 if url.endswith("projects"):
                     url += "/x"
                 self.assertTrue(any(p.match(url) for p in patterns), f"{f.name}: {m.group(1)} is not a declared route")
+
+
+class ProjectSecretTests(ApiBase):
+    """Saved projects may hold passwords: only an administrator gets their values back."""
+
+    CANARIES = ("Canary-Pg-111111", "Canary-Gs-222222", "Canary-Tc-333333", "Canary-Rgs-444444", "Canary-Url-555555", "Canary-Qry-666666",
+                "Canary-Map-777777", "Canary-Store-888888", "90909090909")
+
+    def setUp(self):
+        super().setUp()
+        from gisstack import config, projects
+        self.projects = projects
+        projects.save({"project": "vault", "postgres": {"password": "Canary-Pg-111111"}, "geoserver": {"admin_password": "Canary-Gs-222222"},
+                       "tomcat": {"manager_password": "Canary-Tc-333333"}, "rustgeoserver": {"db_password": "Canary-Rgs-444444"},
+                       "nginx": {"tls_secret": "my-tls"},
+                       "mapproxy": {"layers": [{"name": "up", "title": "Upstream", "source": "wms", "wms_layers": "a",
+                                                "url": "https://bob:Canary-Url-555555@maps.example.org/wms?map=x&token=Canary-Qry-666666"}]},
+                       "webmap": {"basemap_url": "https://tiles.example.org/{z}/{x}/{y}.png?apikey=Canary-Map-777777"}})
+        # a hand-edited file: loading does not validate, so a value of another type must be hidden as well
+        (projects.projects_dir() / "numeric.json").write_text('{"project": "numeric", "postgres": {"password": 90909090909}}', encoding="utf-8")
+        config.store_secret("vault", "postgres.password", "Canary-Store-888888")
+
+    def assert_clean(self, text, where):
+        for canary in self.CANARIES:
+            self.assertNotIn(canary, text, where)
+
+    def test_read_and_operate_tokens_get_no_secret_values(self):
+        for scope in ("read", "operate"):
+            for name in ("vault", "numeric"):
+                r = self.call("GET", f"/projects/{name}", token=self.tokens[scope])
+                self.assertEqual(r.status_code, 200)
+                self.assert_clean(r.get_data(as_text=True), f"{scope} {name}")
+                self.conforms("/projects/{name}", "GET", self.data(r))
+
+    def test_the_rest_of_the_project_is_still_there_and_still_valid(self):
+        cfg = self.data(self.call("GET", "/projects/vault", token=self.tokens["read"]))["config"]
+        self.assertEqual((cfg["postgres"]["password"], cfg["geoserver"]["admin_password"], cfg["tomcat"]["manager_password"],
+                          cfg["rustgeoserver"]["db_password"]), ("", "", "", ""))
+        self.assertEqual(cfg["nginx"]["tls_secret"], "my-tls")          # the name of a Kubernetes Secret, not a credential
+        self.assertEqual(cfg["mapproxy"]["layers"][0]["url"], "https://maps.example.org/wms?map=x&token=")
+        self.assertEqual(cfg["webmap"]["basemap_url"], "https://tiles.example.org/{z}/{x}/{y}.png?apikey=")
+        self.assertTrue(self.data(self.call("POST", "/config/validate", token=self.tokens["read"], body={"config": cfg}))["valid"])
+
+    def test_administrators_still_get_the_complete_project(self):
+        full = self.projects.load_full("vault")
+        for token in ("tok", self.tokens["admin"]):
+            self.assertEqual(self.data(self.call("GET", "/projects/vault", token=token))["config"], full)
+        browser = self.app.test_client()
+        browser.get("/?token=tok").close()
+        for path in ("/api/v1/projects/vault", "/api/projects/vault"):          # the dashboard and the classic page
+            r = browser.get(path)
+            self.assertIn("Canary-Pg-111111", r.get_data(as_text=True), path)
+            r.close()
+        self.assertEqual(self.projects.load_full("vault"), full)               # masking never touches what is stored
+
+    def test_a_node_that_uses_the_project_shows_no_secret(self):
+        self.data(self.call("PUT", "/nodes/lab", body={"connection": "local", "project": "vault"}))
+        r = self.call("POST", "/nodes/lab/services", token=self.tokens["read"], body={})
+        self.assertEqual(r.status_code, 200)
+        self.assert_clean(r.get_data(as_text=True), "node services")
+
+    def test_api_tokens_cannot_use_the_legacy_route(self):
+        for scope in SCOPES:
+            r = self.c.get("/api/projects/vault", headers={"Authorization": f"Bearer {self.tokens[scope]}"})
+            self.assertEqual(r.status_code, 401, scope)
+            self.assert_clean(r.get_data(as_text=True), scope)
+            r.close()
+
+    def test_no_get_route_shows_a_saved_secret_below_admin(self):
+        for route in registry.routes:
+            if route.method != "GET" or route.scope == "admin":
+                continue
+            for name in ("vault", "numeric"):
+                r = self.call("GET", re.sub(r"\{(\w+)\}", name, route.path), token=self.tokens["operate"])
+                self.assert_clean(r.get_data(as_text=True), route.path)
+
+
+    def test_plugin_authorized_callers_follow_their_scope(self):
+        from gisstack.plugins import contract, loader
+
+        class Sso(contract.AuthProvider):
+            name = "sso"
+
+            def authenticate(self, token):
+                scope = token[len("sso-"):]
+                return {"name": "alice", "scope": scope} if token.startswith("sso-") and scope in SCOPES else None
+        entry = mock.Mock(value="pkg:sso", load=lambda: Sso)
+        entry.name = "sso"
+        loader.set_source(lambda group: [entry] if group == contract.KINDS["auth_provider"][0] else [])
+        self.addCleanup(loader.set_source, None)
+        for scope in ("read", "operate"):
+            r = self.call("GET", "/projects/vault", token=f"sso-{scope}")
+            self.assertEqual(r.status_code, 200)
+            self.assert_clean(r.get_data(as_text=True), f"plugin {scope}")
+        self.assertEqual(self.data(self.call("GET", "/projects/vault", token="sso-admin"))["config"], self.projects.load_full("vault"))
+        self.assertEqual(self.call("GET", "/projects/vault", token="sso-root").status_code, 401)
+
+    def test_no_credentials_no_project_and_a_cookie_does_not_raise_a_token(self):
+        for token in (None, "wrong", "gsk_00000000_" + "z" * 32):
+            r = self.call("GET", "/projects/vault", token=token)
+            self.assertEqual(r.status_code, 401, token)
+            self.assert_clean(r.get_data(as_text=True), "unauthenticated")
+        browser = self.app.test_client()
+        browser.get("/?token=tok").close()                                      # an administrator's cookie ...
+        r = browser.get("/api/v1/projects/vault", headers={"Authorization": f"Bearer {self.tokens['read']}"})
+        self.assertEqual(r.status_code, 200)
+        self.assert_clean(r.get_data(as_text=True), "cookie + read token")      # ... does not widen the token that is presented
+        r.close()
+        r = browser.get("/api/v1/projects/vault", headers={"Authorization": "Bearer wrong"})
+        self.assertEqual(r.status_code, 401)
+        r.close()
+
+    def test_repeated_reads_and_an_admin_read_afterwards(self):
+        path = self.projects.projects_dir() / "vault.json"
+        stored, full = path.read_bytes(), self.projects.load_full("vault")
+        first = self.data(self.call("GET", "/projects/vault", token=self.tokens["read"]))
+        self.assertEqual(self.data(self.call("GET", "/projects/vault", token=self.tokens["read"])), first)
+        self.assertEqual(self.data(self.call("GET", "/projects/vault"))["config"], full)
+        self.assertEqual(path.read_bytes(), stored)
+
+    def test_credentials_in_settings_nobody_declared(self):
+        # unknown keys are only warned about, so a saved project can carry them (plugin settings, connection settings ...)
+        (self.projects.projects_dir() / "extra.json").write_text(json.dumps({
+            "project": "extra",
+            "plugins": {"s3": {"API_Key": "Canary-Pg-111111", "access-key": "Canary-Gs-222222", "nested": [{"Private_Key": "Canary-Tc-333333"}],
+                               "credentials": {"user": "u", "value": "Canary-Rgs-444444"}, "Authorization": "Bearer Canary-Url-555555"}},
+            "connection": {"dsn": "host=db user=u password=Canary-Qry-666666 sslmode=require",
+                           "jdbc": "jdbc:postgresql://u:Canary-Map-777777@db/gis", "TLS_Secret": "Canary-Store-888888"}}), encoding="utf-8")
+        r = self.call("GET", "/projects/extra", token=self.tokens["read"])
+        self.assert_clean(r.get_data(as_text=True), "undeclared settings")
+        self.assertEqual(self.data(r)["config"]["connection"]["dsn"], "host=db user=u password= sslmode=require")
+
+    def test_errors_about_a_damaged_or_invalid_project_show_no_secret(self):
+        d = self.projects.projects_dir()
+        (d / "cut.json").write_text('{"project": "cut", "postgres": {"password": "Canary-Pg-111111"', encoding="utf-8")
+        (d / "wrong.json").write_text(json.dumps({"project": "wrong", "postgres": {"password": "Canary-Pg-111111 !"},
+                                                  "webmap": {"basemap_url": "https://u:Canary-Url-555555@h/ x"}}), encoding="utf-8")
+        r = self.call("GET", "/projects/cut", token=self.tokens["read"])
+        self.assertEqual(r.status_code, 404)
+        self.assert_clean(r.get_data(as_text=True), "damaged")
+        self.data(self.call("PUT", "/nodes/bad", body={"connection": "local", "project": "wrong"}))
+        r = self.call("POST", "/nodes/bad/services", token=self.tokens["read"], body={})
+        self.assertEqual(r.status_code, 409)
+        self.assert_clean(r.get_data(as_text=True), "invalid")
+
+    def test_stored_passwords_are_not_filled_back_in_for_a_reader(self):
+        cfg = self.data(self.call("GET", "/projects/vault", token=self.tokens["read"]))["config"]
+        r = self.call("POST", "/geoserver/inventory", token=self.tokens["read"], body={"config": cfg, "mode": "local"})
+        self.assertEqual((r.status_code, r.get_json()["error"]["code"]), (400, "deploy"))
+        self.assertIn("geoserver.admin_password", r.get_json()["error"]["message"])
+        self.assert_clean(r.get_data(as_text=True), "geoserver")
+
+    def test_bundle_preview_masks_every_secret_the_server_itself_supplies(self):
+        env = {secretsrc.env_name(n): f"Canary-Env-{i}{i}{i}{i}{i}{i}" for i, n in enumerate(secretsrc.NAMES)}
+        cfg = {"project": "envs", "targets": ["native", "compose", "k8s"], "components": {"postgis": True, "geoserver": True, "tomcat": True, "rustgeoserver": True},
+               "rustgeoserver": {"layers": [{"name": "a", "title": "A", "table": "public.a"}]}, "k8s": {"rustgeoserver_image": "example/rgs:1"}}
+        with mock.patch.dict(os.environ, env):
+            r = self.call("POST", "/bundle/preview", token=self.tokens["read"], body={"config": cfg})
+            self.assertEqual(r.status_code, 200, r.get_json())
+        text = r.get_data(as_text=True)
+        for value in env.values():
+            self.assertNotIn(value, text)
+        self.assertIn("RGS_DB_PASSWORD", text)                                  # the files that would carry it were rendered
+
+
+class RedactionTests(unittest.TestCase):
+    """`projects.without_secrets` itself."""
+
+    URLS = {
+        "https://u:S3CRET@h/x?a=1": "https://h/x?a=1",
+        "https://S3CRET@h/x": "https://h/x",
+        "HTTPS://u:S3CRET@h:8443/x": "HTTPS://h:8443/x",
+        "https://u:p@S3CRET@h/x": "https://h/x",
+        " https://u:S3CRET@h/x": " https://h/x",
+        "//u:S3CRET@h/x": "//h/x",
+        "https://u:S3CRET@[::1]:80/x": "https://[::1]:80/x",
+        "jdbc:postgresql://h/db?password=S3CRET": "jdbc:postgresql://h/db?password=",
+        "https://h/x?TOKEN=S3CRET&b=2": "https://h/x?TOKEN=&b=2",
+        "https://h/x?to%6Ben=S3CRET": "https://h/x?to%6Ben=",
+        "https://h/x?%2574oken=S3CRET": "https://h/x?%2574oken=",
+        "https://h/x?token%3DS3CRET": "https://h/x?token%3D",
+        "https://h/x?a=1;apiKey=S3CRET": "https://h/x?a=1;apiKey=",
+        "https://h/x?pass=S3CRET&Credential=S3CRET&sessionid=S3CRET": "https://h/x?pass=&Credential=&sessionid=",
+        "https://h/x?X-Amz-Signature=S3CRET": "https://h/x?X-Amz-Signature=",
+        "https://h/x#access_token=S3CRET&state=1": "https://h/x#access_token=&state=1",
+        "https://h/x?next=https%3A%2F%2Fu%3AS3CRET%40h2%2F": "https://h/x?next=https%3A%2F%2Fh2%2F",
+        "https://h/x?next=https://h2/?key=S3CRET": "https://h/x?next=https%3A%2F%2Fh2%2F%3Fkey%3D",
+        "https://u:S3/CRET@h/x": "",
+        "https://u:S3?CRET@h/x": "",
+        "https://u:S3#CRET@h/x": "",
+        "http://[bad?token=S3CRET": "",
+        "see https://u:S3CRET@h/x for details": "see https://h/x for details",
+        "host=db password='S3 CRET' port=5432": "host=db password= port=5432",
+        "host=db password = S3CRET": "host=db password = ",
+        "Server=x;Pwd=S3CRET;Port=1": "Server=x;Pwd=;Port=1",
+    }
+    UNTOUCHED = ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "https://{s}.example.org:8080/{z}/{x}/{y}@2x.png",
+                 "https://h/wms?map=/srv/a.qgs&SERVICE=WMS&LAYERS=a%2Cb&bbox=1,2,3,4", "https://h/x?url=https%3A%2F%2Fh2%2F%3Fa%3D1",
+                 "https://[2001:db8::1]/wms", "/var/lib/gisstack//data", "a // comment", "name=value", "https://h/p%20q?x=%C3%A9#section")
+
+    def test_urls_and_connection_strings(self):
+        from gisstack.projects import without_secrets
+        for given, expected in self.URLS.items():
+            self.assertEqual(without_secrets(given), expected, given)
+            self.assertEqual(without_secrets(expected), expected, "twice " + given)
+
+    def test_ordinary_values_are_left_as_written(self):
+        from gisstack.projects import without_secrets
+        for given in self.UNTOUCHED:
+            self.assertEqual(without_secrets(given), given)
+
+    def test_only_credentials_change_in_a_complete_configuration(self):
+        from gisstack import config
+        from gisstack.projects import without_secrets
+        full = config.resolve({"components": dict.fromkeys(("postgis", "geoserver", "tomcat", "qgis_server", "mapproxy", "webmap", "mobile_templates"), True),
+                               "targets": ["native", "compose", "k8s"]}, generate_secrets=False)
+        for cfg in (config.default_config(), full):
+            self.assertEqual(without_secrets(cfg), cfg)                         # empty passwords stay empty; nothing else may differ
+
+    def test_the_input_is_never_changed_or_shared(self):
+        from gisstack.projects import without_secrets
+        cfg = {"postgres": {"password": "S3CRET"}, "mapproxy": {"layers": [{"url": "https://u:S3CRET@h/"}]}, "list": [["a"]]}
+        before = json.dumps(cfg)
+        out = without_secrets(cfg)
+        out["list"][0].append("b")
+        out["mapproxy"]["layers"].append(1)
+        self.assertEqual(json.dumps(cfg), before)
 
 
 if __name__ == "__main__":

@@ -180,7 +180,7 @@ Saved projects (configurations).
 
 ### `GET /api/v1/projects/{name}`
 
-One saved project, complete with defaults.
+One saved project, complete with defaults (passwords and other credentials only for an administrator).
 
 * Scope: **read**
 * Replaces (deprecated): `/api/projects/<name>`

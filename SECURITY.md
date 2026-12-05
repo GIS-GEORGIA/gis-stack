@@ -77,7 +77,9 @@ disk, clock, reachability of the download hosts and DNS before anything is chang
 **API tokens and plugins (Phase 10).** Automation uses `gisstack token create --scope read|operate|admin` (`gsk_<id>_<secret>`); only a SHA-256
 of the secret is stored (file mode 0600), tokens can carry an expiry (`--ttl-days`; default: none) and can be revoked, and they are accepted on `/api/v1` only. Every request is
 checked against the route's required scope (`403 forbidden` otherwise) and the audit log records principal, scope and denials, never the token. Failed
-authentication is rate limited. Plugins execute third-party code in-process, so they are loaded only with `GISSTACK_FEATURES=plugins`; every call into them
+authentication is rate limited. A saved project is returned with its passwords and other credentials only to `admin`
+(`read` and `operate`, plugin-authenticated callers included, get those values empty). That filter goes by the names of settings and URL
+parameters: a credential under an unrelated name, inside a URL path or in free text is not recognised, so do not store one there. Plugins execute third-party code in-process, so they are loaded only with `GISSTACK_FEATURES=plugins`; every call into them
 is exception-guarded, and plugin tokens are accepted on `/api/v1` only. Install only plugins you trust.
 
 **Web GUI (S-06, S-10).** The access token is exchanged once for a random server-side session cookie (HttpOnly, SameSite=Strict) that
@@ -99,7 +101,9 @@ in `gisstack/secretsrc.py` (Vault/SOPS adapters can plug in there); such values 
 the secret store. `gisstack rotate-credentials postgres|geoserver` changes the PostgreSQL role password or the GeoServer admin
 password on an installed *native* server: the new password goes over stdin, is verified against the running service before
 anything is written, is rolled back on failure, then updates `/etc/gisstack/stack.env`, `credentials.txt` and the local secret
-store. Containers and Kubernetes are not supported by rotation yet.
+store. Containers and Kubernetes are not supported by rotation yet. It does **not** rotate the Tomcat manager or the RustGeoServer database
+password, nor credentials inside URLs, and it does not edit saved project files: remove an old password stored there, because a value in the
+configuration takes precedence over the secret store.
 
 **Backups and restores (R-03).** `gisstack-backup` (see `docs/RECOVERY.md`) writes sealed, checksummed backups (0700/0600), refuses
 to restore a damaged backup, takes a verified pre-restore backup first, replaces data by renaming, validates recovery and rolls back
