@@ -3,15 +3,20 @@ gis-stack's own health verification and serves through its web server - once beh
 whose root file system is read-only (hardening.READ_ONLY_TMPFS); for each the engine's own record AND the kernel's view are checked: `ReadonlyRootfs`, `CapDrop`, a refused write to `/`, no
 "Read-only file system" message in the container log, CapEff / NoNewPrivs of PID 1 (read with `podman exec ... /proc/self/status`: on rootless Podman
 `/proc/1/status` does not show the container process).  GeoServer, QGIS Server and Tomcat are left out (heavy images, writable root).
-tests/integration/test_hardening.py is the Docker Compose twin.  Opt-in: GISSTACK_TEST_PODMAN=1 (see docs/TESTING.md)."""
+tests/integration/test_hardening.py is the Docker Compose twin.  RustGeoServer is not part of these stacks (NOT_IN_THESE_STACKS).
+Opt-in: GISSTACK_TEST_PODMAN=1 (see docs/TESTING.md); the CoveredServices checks need no engine and always run."""
 from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
-from gisstack import hardening
+import yaml
+
+from gisstack import config, generate, hardening
 
 from . import images
 from .test_stack_backup_podman import PodmanStackBase, free_port, pulled
@@ -21,6 +26,9 @@ CADDY_IMAGE = "docker.io/library/caddy:2"
 NGINX_IMAGE = "docker.io/library/nginx:stable"
 BEHIND = ("postgis", "mapproxy")              # the services behind either web server
 PROXIES = ("caddy", "nginx")                  # one stack per web server: they cannot share the ports
+STACKS = {proxy: {"postgis": True, "mapproxy": True, proxy: True} for proxy in PROXIES}
+# services with a read-only root that have no container in these stacks, each with the reason; every other one is checked against the engine and the kernel here
+NOT_IN_THESE_STACKS = {"rustgeoserver": "off by default and compiled from source: checked on Docker only (test_rustgeoserver_compose.py), not on Podman"}
 CAP_NAMES = {0: "CHOWN", 1: "DAC_OVERRIDE", 3: "FOWNER", 6: "SETGID", 7: "SETUID", 10: "NET_BIND_SERVICE", 21: "SYS_ADMIN"}
 
 
@@ -40,7 +48,6 @@ class HardenedCases:
         envf.write_text(re.sub(r"^HTTPS_PORT=.*$", f"HTTPS_PORT={cls.https}", txt, flags=re.M))      # rootless Podman cannot bind 80 / 443
 
     def test_the_hardened_stack_is_read_only_where_configured_and_the_kernel_agrees(self):
-        self.assertEqual(sorted(hardening.READ_ONLY_TMPFS), sorted(BEHIND + PROXIES), "this test must cover every service with a read-only root")
         for service in (*BEHIND, self.proxy):
             cid = self.ctr(service)
             host = sh("podman", "inspect", "--format", "{{.HostConfig.ReadonlyRootfs}}|{{json .HostConfig.CapDrop}}|{{json .HostConfig.SecurityOpt}}", cid).stdout.strip()
@@ -82,16 +89,34 @@ class HardenedCases:
         self.assertIn("writable", cache.stdout + cache.stderr, "the cache volume must stay writable")
 
 
+class CoveredServices(unittest.TestCase):
+    """Runs without Podman, on every push: this suite otherwise runs weekly, so a new service with a read-only root must be noticed earlier."""
+
+    def test_every_service_with_a_read_only_root_is_checked_here_or_listed_with_a_reason(self):
+        self.assertEqual(sorted(set(hardening.READ_ONLY_TMPFS) - set(NOT_IN_THESE_STACKS)), sorted(BEHIND + PROXIES),
+                         "add the service to these stacks, or to NOT_IN_THESE_STACKS with the reason")
+
+    def test_each_stack_has_a_read_only_container_for_every_service_it_checks(self):
+        for proxy, components in STACKS.items():
+            cfg = config.resolve({"project": "gshd", "runtime": "podman", "targets": ["compose"], "deploy_target": "compose",
+                                  "components": {"geoserver": False, "tomcat": False, "qgis_server": False, "caddy": False, "webmap": False, **components}},
+                                 generate_secrets=False, persist_secrets=False)
+            with tempfile.TemporaryDirectory() as d:
+                generate.generate_bundle(cfg, Path(d))
+                services = yaml.safe_load((Path(d) / "compose" / "docker-compose.yml").read_text())["services"]
+            self.assertEqual(sorted(n for n, s in services.items() if s.get("read_only")), sorted((*BEHIND, proxy)), proxy)
+
+
 @unittest.skipUnless(pulled(PG_IMAGE) and pulled(CADDY_IMAGE), "GISSTACK_TEST_PODMAN=1, podman with a compose provider and the PostGIS and Caddy images needed")
 class HardenedStackOnPodman(HardenedCases, PodmanStackBase):
     proxy = "caddy"
-    components = {"postgis": True, "mapproxy": True, "caddy": True}
+    components = STACKS["caddy"]
 
 
 @unittest.skipUnless(pulled(PG_IMAGE), "GISSTACK_TEST_PODMAN=1, podman with a compose provider and the PostGIS image needed")
 class HardenedNginxStackOnPodman(HardenedCases, PodmanStackBase):
     proxy = "nginx"
-    components = {"postgis": True, "mapproxy": True, "nginx": True}
+    components = STACKS["nginx"]
 
     @classmethod
     def setUpClass(cls):
