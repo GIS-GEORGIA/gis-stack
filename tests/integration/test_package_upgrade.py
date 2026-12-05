@@ -9,10 +9,12 @@ restart the service runs UNPRIVILEGED with the same token and the state is owned
 install (truncated file) leaves the working installation untouched; a downgrade (rollback) works and the old root service reads the state again."""
 from __future__ import annotations
 
+import io
 import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 import unittest
@@ -23,6 +25,7 @@ from . import sysd
 ROOT = Path(__file__).resolve().parents[2]
 FROM = os.environ.get("GISSTACK_UPGRADE_FROM", "v0.1.7")
 HOME = "/var/lib/gisstack-installer"
+VERSION_FILE = "usr/lib/gisstack/gisstack/__init__.py"
 
 
 def ref_exists(ref: str) -> bool:
@@ -32,6 +35,28 @@ def ref_exists(ref: str) -> bool:
 def build_deb(src: Path) -> Path:
     subprocess.run([str(src / "packaging" / "build.sh"), "deb"], cwd=src, check=True, capture_output=True, timeout=600)
     return sorted((src / "dist").glob("*.deb"), key=lambda p: p.stat().st_mtime)[-1]
+
+
+def next_build_second() -> None:
+    """build.sh stamps the packaged files with the time it copied them, and Python trusts a cached `.pyc` while the source keeps its whole-second mtime and its
+    size.  The version file has the same size in two releases ("0.1.7" / "0.1.8"), so two packages built within one second make an upgraded box report the OLD
+    version.  Releases are never built that close together; the two builds of this test are."""
+    time.sleep(1.1)
+
+
+def packaged_mtime(deb: Path) -> int:
+    data = subprocess.run(["dpkg-deb", "--fsys-tarfile", str(deb)], capture_output=True, check=True, timeout=120).stdout
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        return int(tar.getmember("./" + VERSION_FILE).mtime)
+
+
+def build_deb_pair(old_src: Path, new_src: Path) -> tuple[Path, Path]:
+    old = build_deb(old_src)
+    next_build_second()
+    new = build_deb(new_src)
+    if packaged_mtime(new) <= packaged_mtime(old):
+        raise AssertionError(f"{VERSION_FILE} must be newer in the new package than in the old one, or Python on the upgraded box keeps the old bytecode")
+    return old, new
 
 
 class Helpers:
@@ -52,6 +77,17 @@ class Helpers:
         return box.sh(f"curl -s -o /dev/null -w '%{{http_code}}' -H 'Authorization: Bearer {token}' http://127.0.0.1:8765/api/v1/meta").stdout.strip() == "200"
 
 
+@unittest.skipUnless(shutil.which("dpkg-deb") and shutil.which("bash"), "dpkg-deb and bash needed")
+class PackageBuildTimes(unittest.TestCase):
+    """Runs without Docker or the previous release, so on every push: the guarantee the upgrade tests below rely on."""
+
+    def test_two_packages_built_one_after_the_other_never_share_the_version_file_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            old_src, new_src = working_tree(Path(d) / "old"), working_tree(Path(d) / "new")
+            old, new = build_deb_pair(old_src, new_src)
+            self.assertGreater(packaged_mtime(new), packaged_mtime(old))
+
+
 @unittest.skipUnless(sysd.enabled() and shutil.which("dpkg-deb") and ref_exists(FROM), "GISSTACK_TEST_INSTALLER=1, docker, dpkg-deb and the git ref of the previous release needed")
 class DebUpgradeTests(Helpers, unittest.TestCase):
     @classmethod
@@ -61,8 +97,7 @@ class DebUpgradeTests(Helpers, unittest.TestCase):
         old_src.mkdir()
         arc = subprocess.run(["git", "-C", str(ROOT), "archive", FROM], capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(old_src)], input=arc, check=True)
-        cls.old = build_deb(old_src)
-        cls.new = build_deb(ROOT)
+        cls.old, cls.new = build_deb_pair(old_src, ROOT)
         cls.old_version = re.search(r'__version__ = "([^"]+)"', (old_src / "gisstack" / "__init__.py").read_text()).group(1)
 
     @classmethod
@@ -173,9 +208,10 @@ class DebUpgradeTests(Helpers, unittest.TestCase):
 def working_tree(dest: Path) -> Path:
     """The current tree without VCS data / build output, so that the rpm is built from exactly what is being tested."""
     dest.mkdir(parents=True)
-    tar = subprocess.Popen(["tar", "-c", "-C", str(ROOT), "--exclude=.git", "--exclude=dist", "--exclude=build", "--exclude=__pycache__", "--exclude=*.pyc", "."], stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(dest)], stdin=tar.stdout, check=True)
-    tar.wait()
+    with subprocess.Popen(["tar", "-c", "-C", str(ROOT), "--exclude=.git", "--exclude=dist", "--exclude=build", "--exclude=__pycache__", "--exclude=*.pyc", "."], stdout=subprocess.PIPE) as tar:
+        subprocess.run(["tar", "-x", "-C", str(dest)], stdin=tar.stdout, check=True)
+    if tar.returncode:
+        raise subprocess.CalledProcessError(tar.returncode, tar.args)
     # rpm refuses to "upgrade" to the same name-version-release, and the working tree usually still carries the version of the last release (deb does not care):
     # build it as release 2, i.e. what the next package of that version would be.  The content is the current tree.
     spec = dest / "packaging" / "gisstack.spec"
@@ -208,6 +244,9 @@ class RpmUpgradeTests(Helpers, unittest.TestCase):
         for name, src in (("old", self.old_src), ("new", self.new_src)):
             box.put(src, f"/root/src-{name}")
             box.sh(f"cd /root/src-{name} && ./packaging/build.sh rpm >/dev/null && cp dist/*.rpm /root/{name}.rpm", timeout=600)
+            next_build_second()
+        old, new = (int(box.sh(f"rpm -qp --qf '[%{{FILEMTIMES}} %{{FILENAMES}}\\n]' /root/{name}.rpm | grep ' /{VERSION_FILE}$'").stdout.split()[0]) for name in ("old", "new"))
+        self.assertGreater(new, old, "see next_build_second()")
 
     def test_upgrade_failure_handling_and_rollback(self):
         with sysd.Box("rocky-9") as box:
