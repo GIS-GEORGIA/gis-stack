@@ -265,6 +265,9 @@ gisstack rotate-credentials postgres --mode ssh --ssh user@server    # ახა
 gisstack rotate-credentials geoserver --password-file ~/new.pw       # საკუთარი პაროლი ფაილიდან (chmod 600)
 ```
 
+`rotate-credentials` ცვლის მხოლოდ PostgreSQL-ის როლის (`postgres`) და GeoServer-ის ადმინის (`geoserver`) პაროლს, native სამიზნეზე; Tomcat-ისა და RustGeoServer-ის პაროლებს არ ცვლის.
+შენახული პროექტის ფაილი არ იცვლება: იქ ჩაწერილი ძველი პაროლი თავად წაშალე ან შეცვალე.
+
 პაროლები კონფიგურაციის ფაილის გარეშეც შეიძლება: `GISSTACK_POSTGRES_PASSWORD`, `GISSTACK_GEOSERVER_ADMIN_PASSWORD` ან იგივე `_FILE` სუფიქსით.
 ოპერაციების ჟურნალი: `~/.gisstack/journal.jsonl`; ვებ GUI-ის აუდიტი: `~/.gisstack/audit.log`. გრძელი ოპერაციის ვადა: `GISSTACK_DEADLINE` (წამი, ნაგულისხმევი 3600),
 უმოქმედობის ლიმიტი: `GISSTACK_IDLE_TIMEOUT` (900); `0` — ლიმიტის გარეშე.
@@ -474,5 +477,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/meta
 gisstack token list ; gisstack token revoke <id>
 gisstack api docs -o docs/API.md ; gisstack api openapi -o docs/openapi.json
 ```
+
+შენახული პროექტის (`GET /api/v1/projects/{name}`) პაროლებს და სხვა საიდუმლოებს მხოლოდ `admin` ხედავს; `read` / `operate` ტოკენისთვის ეს ველები ცარიელია (ველისა და URL-პარამეტრის სახელის მიხედვით).
 
 სრული მითითება: `docs/API.md` (გენერირებულია). პლაგინები: `docs/PLUGINS.md`.
